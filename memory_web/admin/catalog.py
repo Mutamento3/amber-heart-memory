@@ -149,12 +149,6 @@ class Catalog:
                 WHERE t.bot_id=%s GROUP BY t.id ORDER BY count(m.id) DESC,t.id""",
                 (space,),
             ).fetchall()
-            has_conversations = connection.execute("SELECT to_regclass('memory_core.conversation_turns') AS value").fetchone()['value']
-            recall_counts = connection.execute("""SELECT
-                count(*) FILTER (WHERE recall_snapshot->>'status'='timeout') AS timed_out,
-                count(*) FILTER (WHERE recall_snapshot->>'status'='failed') AS failed,
-                count(*) FILTER (WHERE recall_snapshot->>'status'='degraded') AS degraded
-                FROM memory_core.conversation_turns WHERE bot_id=%s""", (space,)).fetchone() if has_conversations else dict(timed_out=0, failed=0, degraded=0)
             has_tasks = connection.execute(
                 "SELECT to_regclass('memory_core.daily_tasks') AS value"
             ).fetchone()["value"]
@@ -233,7 +227,6 @@ class Catalog:
             created_date=created.isoformat(),
             days_collected=max(1, (today - created).days + 1),
             topics=topics,
-            recall_counts=recall_counts,
             daily_extraction=extraction,
             auto_approval=auto_approval,
             archive_health=archive_health,

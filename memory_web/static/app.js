@@ -838,10 +838,6 @@ async function overviewPage(main, epoch, read, fresh) {
     if (summaries.status === "failed") $(".today-status", main).insertAdjacentHTML("beforebegin", line.replace('class="monthly-summaries muted"', 'class="monthly-summaries today-alert"'));
     else $(".today-status", main).insertAdjacentHTML("beforeend", line);
   }
-  const recall = data.recall_counts;
-  if (recall && (recall.failed || recall.timed_out || recall.degraded)) {
-    $(".today-status", main).insertAdjacentHTML("beforebegin", `<p class="recall-overview today-alert">记忆召回记录：${recall.timed_out} 轮超时 · ${recall.failed} 轮失败 · ${recall.degraded} 轮降级。<a href="${pageURL("conversations")}" data-go="conversations">查看聊天记录</a></p>`);
-  }
   // CSP forbids inline style attributes; CSSOM assignments are allowed.
   $$(".barrow", main).forEach((row) => {
     $(".barfill", row).style.width =
@@ -1660,7 +1656,7 @@ async function summariesPage(main, epoch, read) {
 }
 async function conversationsPage(main, epoch, read, keepView) {
   const status = {failed: "上游失败 · 未获回应", incomplete: "未完成", generating: "正在回复", waiting_tools: "等待工具"};
-  const recallStatus = {ok: "召回完成", empty: "未召回卡片", failed: "召回失败，本轮未注入记忆", timeout: "召回超时，本轮未注入记忆", degraded: "召回已降级", skipped_image: "纯图片消息，跳过召回", expired: "原文已删除", not_run: "未记录召回"};
+  const recallStatus = {ok: "召回完成", empty: "未召回卡片", failed: "召回失败，本轮未注入记忆", timeout: "召回超时，本轮未注入记忆", degraded: "部分检索没完成，已用找到的记忆", skipped_image: "纯图片消息，跳过召回", expired: "原文已删除", not_run: "未记录召回"};
   const toggle = $(".conversation-delete-toggle");
   toggle.hidden = true;
   function tokenUsageHTML(requests) {
@@ -1744,7 +1740,7 @@ async function conversationsPage(main, epoch, read, keepView) {
         if (!detail.isConnected) return;
         const snapshot = result.recall_snapshot || {};
         const receipt = result.requests.find((r) => String(r.id) === detail.dataset.request)?.usage_receipt || {};
-        target.innerHTML = `<p class="meta">${esc(recallStatus[snapshot.status] || "未记录召回")}</p>${(snapshot.cards || []).map((card) => `<div class="recalled-card"><h3>${esc(card.title || "未命名卡片")}<span class="receipt-label">${receiptLabel(receipt, card.memory_id)}</span></h3><p>${esc(card.content)}</p></div>`).join("") || '<p class="muted">本轮没有注入卡片。</p>'}`;
+        target.innerHTML = `<p class="meta">${esc(snapshot.status === "timeout" && snapshot.cards?.length ? "召回超时，已用来得及找到的记忆" : recallStatus[snapshot.status] || "未记录召回")}</p>${(snapshot.cards || []).map((card) => `<div class="recalled-card"><h3>${esc(card.title || "未命名卡片")}<span class="receipt-label">${receiptLabel(receipt, card.memory_id)}</span></h3><p>${esc(card.content)}</p></div>`).join("") || '<p class="muted">本轮没有注入卡片。</p>'}`;
         detail.dataset.loaded = "1";
       } catch (error) {
         target.innerHTML = `<p class="error">${esc(error.message)}；收起后重新展开可重试。</p>`;

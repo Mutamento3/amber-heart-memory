@@ -368,7 +368,6 @@ button.conversation-summary-failed { min-width: 28px; min-height: 28px; padding:
 .recalled-card h3 { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
 .recalled-card > p { margin-top: 6px; font-size: 12px; }
 .receipt-label { color: var(--muted); font-size: 10px; font-weight: 400; white-space: nowrap; }
-.recall-overview { font-size: 11px; margin-top: 20px; }
 
 #summary-library { margin: 4px 0 14px; }
 .round-summaries > summary, .saved-summary > summary { cursor: pointer; color: #985860; font-size: 12px; }

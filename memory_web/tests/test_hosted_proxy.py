@@ -288,10 +288,6 @@ class HostedProxyTests(DatabaseTestCase):
         self.assertNotIn("<retrieved_memories>", str(upstream))
         self.assertIn("当前时间：", upstream["messages"][-3]["content"])
         self.assertEqual(upstream["messages"][-3]["role"], "user")
-        self.login()
-        counts = self.http.get("/api/spaces/one/overview").json()["recall_counts"]
-        self.assertEqual(counts["timed_out"], 1)
-        self.assertEqual(counts["degraded"], 2)
 
     def test_total_timeout_injects_the_last_completed_order(self):
         self.cards(7)

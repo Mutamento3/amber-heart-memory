@@ -452,9 +452,8 @@ def conversation_delete(page):
 
 def hosted_pages(page, capture):
     expect(page.locator('.conversation-entry')).to_have_count(0)
-    recall_link = page.locator('.today .recall-overview a')
-    expect(recall_link).to_have_attribute('href', '/conversations')
-    recall_link.click()
+    expect(page.locator('.today .recall-overview')).to_have_count(0)
+    page.goto(ORIGIN + '/conversations')
     expect(page.get_by_role('heading', name='聊天记录', exact=True)).to_be_visible()
     expect(page.locator('.conversation-list')).to_be_visible()
     page.reload()

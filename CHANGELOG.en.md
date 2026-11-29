@@ -22,6 +22,8 @@ What changed in each version. To upgrade, see [Upgrading](README.en.md#upgrading
 - The Operit connection guide adds a step: turn on "Disable user.md".
 - Saving participants now shows "Saved ✓".
 - The README now says Windows and Mac must install with Docker Desktop.
+- Update notices no longer depend on the version number; the author decides which releases are announced. Takes effect once you have upgraded to this version.
+- The overview no longer shows the "Recall records: x timed out · x failed · x degraded" line. On the Chat records page each turn's recall status is worded more plainly, and a timed-out turn that still found some memories no longer says nothing was injected.
 
 ## v0.6.0 · 2026-11-22
 

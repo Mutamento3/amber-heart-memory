@@ -9,7 +9,7 @@ from ..cards.keyword_index import EDGE_CHARS, STOPWORDS, clean_address_terms, no
 def keyword_prompt(query, policy):
     data = {'participants': [{k:p[k] for k in ('name','aliases')} for p in policy['participants'].values()],
             'ignored_terms': policy['ignored_terms'], 'query': query}
-    return (Path(__file__).parent.parent / 'prompts'/'keywords.md').read_text().replace(
+    return (Path(__file__).parent.parent / 'prompts'/'keywords.md').read_text(encoding='utf-8').replace(
         '{{INPUT}}',json.dumps(data,ensure_ascii=False))
 
 

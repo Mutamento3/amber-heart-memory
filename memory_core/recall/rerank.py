@@ -70,5 +70,6 @@ def select_candidates(query, candidates, model):
         stats['selected'] = len(selected)
         return selected, stats
     except Exception as exc:
-        stats.update(selected=min(5,len(candidates)), error=type(exc).__name__)
+        code = exc.code if isinstance(exc, ModelCallError) else type(exc).__name__
+        stats.update(selected=min(5,len(candidates)), error=code)
         return candidates[:5], stats

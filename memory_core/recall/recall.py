@@ -153,7 +153,7 @@ def main(argv=None):
                 main_key=os.environ.get("MEMORY_UPSTREAM_API_KEY"),
             )
             models.verify_dimensions()
-        messages = json.loads(args.messages.read_text()) if args.messages else []
+        messages = json.loads(args.messages.read_text(encoding='utf-8')) if args.messages else []
         if not isinstance(messages,list) or any(not isinstance(m,dict) for m in messages):
             raise ValueError('invalid messages')
         result = service.recall(args.query,embedder=models,cleaner=models,reranker=models,selector=models,

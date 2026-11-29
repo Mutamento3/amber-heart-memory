@@ -33,11 +33,11 @@ def fingerprint(connection):
 
 
 def install_web(dsn):
-    migration = MIGRATION.read_text()
+    migration = MIGRATION.read_text(encoding="utf-8")
     checksum = hashlib.sha256(migration.encode()).hexdigest()
-    migration_2 = MIGRATION_2.read_text()
+    migration_2 = MIGRATION_2.read_text(encoding="utf-8")
     checksum_2 = hashlib.sha256(migration_2.encode()).hexdigest()
-    migration_3 = MIGRATION_3.read_text()
+    migration_3 = MIGRATION_3.read_text(encoding="utf-8")
     checksum_3 = hashlib.sha256(migration_3.encode()).hexdigest()
     with connect(dsn) as connection:
         connection.execute("SELECT pg_advisory_xact_lock(7242261002)")

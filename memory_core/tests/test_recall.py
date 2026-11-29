@@ -480,3 +480,18 @@ class RecallUnitTests(unittest.TestCase):
             literal=str(value).lower() if type(value) is bool else str(value)
             self.assertIn(f'| `{key}` | {literal} |',readme)
             self.assertNotIn(key+'=',(root/'.env.example').read_text())
+
+
+class SelectionErrorCodeTests(unittest.TestCase):
+    def test_model_call_error_keeps_its_specific_code(self):
+        from memory_core.models.http_transport import ModelCallError
+        from memory_core.recall.rerank import select_candidates
+
+        class Broken:
+            def select(self, *args, **kwargs):
+                raise ModelCallError('final_rerank_http_401')
+
+        rows=[{'memory_id':i,'title':f'T{i}','content':'c','summary':'s','item_kind':'atomic'} for i in range(8)]
+        selected,stats=select_candidates('q',rows,Broken())
+        self.assertEqual(stats['error'],'final_rerank_http_401')
+        self.assertEqual(selected,rows[:5])

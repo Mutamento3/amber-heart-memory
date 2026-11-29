@@ -24,6 +24,8 @@ What changed in each version. To upgrade, see [Upgrading](README.en.md#upgrading
 - The README now says Windows and Mac must install with Docker Desktop.
 - Update notices no longer depend on the version number; the author decides which releases are announced. Takes effect once you have upgraded to this version.
 - The overview no longer shows the "Recall records: x timed out · x failed · x degraded" line. On the Chat records page each turn's recall status is worded more plainly, and a timed-out turn that still found some memories no longer says nothing was injected.
+- Fixed: when running directly on Chinese-language Windows without Docker, recall's keyword cleanup failed with an encoding error on every turn.
+- When recall's final memory selection fails, the specific reason (e.g. model not configured, wrong key, timeout) is now recorded for troubleshooting.
 
 ## v0.6.0 · 2026-11-22
 

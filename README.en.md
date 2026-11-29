@@ -431,7 +431,7 @@ git pull
 
 When `install.sh` finds an existing configuration, it only upgrades: it rebuilds, upgrades the database schema automatically and restarts the services, keeping the configuration and data unchanged.
 
-When a feature release comes out, opening the admin overview pops up its release notes once, and a "New version" button stays in the top-right corner until you upgrade. Small fixes aren't announced. To stop the server from checking GitHub for versions, set `MEMORY_UPDATE_CHECK=false` in `.env`. The bottom of the Settings page shows the current version.
+When a release worth upgrading to comes out, opening the admin overview pops up its release notes once, and a "New version" button stays in the top-right corner until you upgrade. To stop the server from checking GitHub for versions, set `MEMORY_UPDATE_CHECK=false` in `.env`. The bottom of the Settings page shows the current version.
 
 See the [changelog](CHANGELOG.en.md) for what changed in each version.
 

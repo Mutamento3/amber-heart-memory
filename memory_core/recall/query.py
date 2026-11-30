@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from ..models.http_transport import ModelCallError
 from ..cards.keyword_index import EDGE_CHARS, STOPWORDS, clean_address_terms, normalize_token, tokenize
 
 
@@ -49,5 +50,5 @@ def clean_query(query, policy, cleaner, diagnostics):
         diagnostics["cleaning"] = "short_output_fallback"
     except Exception as exc:
         diagnostics["cleaning"] = "failed_fallback"
-        diagnostics.setdefault("errors", {})["cleaning"] = type(exc).__name__
+        diagnostics.setdefault("errors", {})["cleaning"] = exc.code if isinstance(exc, ModelCallError) else type(exc).__name__
     return deterministic

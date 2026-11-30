@@ -1,5 +1,6 @@
 """Three-route recall with the existing normalization, weights and failure isolation."""
 
+from ..models.http_transport import ModelCallError
 from ..models.models import embed_for
 from .query import clean_query, keyword_query
 from .recall_config import RecallSettings
@@ -208,7 +209,7 @@ class ThreeRouteSearch:
                 raise
             except Exception as exc:
                 stats['routes'][name] = 'error'
-                stats['errors'][name] = type(exc).__name__
+                stats['errors'][name] = exc.code if isinstance(exc, ModelCallError) else type(exc).__name__
                 return default
 
         if check_time is not None:

@@ -1654,6 +1654,22 @@ async function summariesPage(main, epoch, read) {
     show($(`[data-summary="${item.id}"] .summary-reader`, main), item);
   }
 }
+const RECALL_STEPS = {cleaning: "整理关键词", keyword: "关键词搜索", embedding: "理解这句话", vector: "按意思搜索", graph_seeds: "按人和事搜索", graph: "按人和事搜索", keyword_entity_filter: "按人和事搜索", hydrate: "读取记忆", document_rerank: "第一道排序", llm_rerank: "挑选记忆", source_references: "读取来源"};
+function recallReason(code) {
+  const text = String(code || "");
+  if (text.endsWith("_model_unconfigured")) return "没有配置模型";
+  if (/_http_40[13]$/.test(text)) return "密钥不对或没有权限";
+  if (/_http_402$/.test(text)) return "余额不足";
+  if (/_http_429$/.test(text)) return "请求太频繁，被平台限流";
+  if (/_http_404$/.test(text)) return "模型名或地址不对";
+  if (/_http_5\d\d$/.test(text)) return "模型平台临时出错";
+  if (/timeout/i.test(text)) return "超时";
+  if (text.endsWith("_content_filter")) return "被平台的内容审核拦下";
+  return "出错";
+}
+function recallProblems(errors) {
+  return Object.entries(errors || {}).map(([step, code]) => `${RECALL_STEPS[step] || "检索"}失败：${recallReason(code)}`).join("；");
+}
 async function conversationsPage(main, epoch, read, keepView) {
   const status = {failed: "上游失败 · 未获回应", incomplete: "未完成", generating: "正在回复", waiting_tools: "等待工具"};
   const recallStatus = {ok: "召回完成", empty: "未召回卡片", failed: "召回失败，本轮未注入记忆", timeout: "召回超时，本轮未注入记忆", degraded: "部分检索没完成，已用找到的记忆", skipped_image: "纯图片消息，跳过召回", expired: "原文已删除", not_run: "未记录召回"};
@@ -1740,7 +1756,8 @@ async function conversationsPage(main, epoch, read, keepView) {
         if (!detail.isConnected) return;
         const snapshot = result.recall_snapshot || {};
         const receipt = result.requests.find((r) => String(r.id) === detail.dataset.request)?.usage_receipt || {};
-        target.innerHTML = `<p class="meta">${esc(snapshot.status === "timeout" && snapshot.cards?.length ? "召回超时，已用来得及找到的记忆" : recallStatus[snapshot.status] || "未记录召回")}</p>${(snapshot.cards || []).map((card) => `<div class="recalled-card"><h3>${esc(card.title || "未命名卡片")}<span class="receipt-label">${receiptLabel(receipt, card.memory_id)}</span></h3><p>${esc(card.content)}</p></div>`).join("") || '<p class="muted">本轮没有注入卡片。</p>'}`;
+        const problems = recallProblems(snapshot.errors);
+        target.innerHTML = `<p class="meta">${esc(snapshot.status === "timeout" && snapshot.cards?.length ? "召回超时，已用来得及找到的记忆" : recallStatus[snapshot.status] || "未记录召回")}</p>${problems ? `<p class="meta recall-problems">${esc(problems)}</p>` : ""}${(snapshot.cards || []).map((card) => `<div class="recalled-card"><h3>${esc(card.title || "未命名卡片")}<span class="receipt-label">${receiptLabel(receipt, card.memory_id)}</span></h3><p>${esc(card.content)}</p></div>`).join("") || '<p class="muted">本轮没有注入卡片。</p>'}`;
         detail.dataset.loaded = "1";
       } catch (error) {
         target.innerHTML = `<p class="error">${esc(error.message)}；收起后重新展开可重试。</p>`;

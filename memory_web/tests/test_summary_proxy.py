@@ -17,6 +17,7 @@ from memory_core.storage.install import install
 from memory_core.storage.space import SpaceConfiguration, Participant
 from memory_core.tests.support import DatabaseTestCase
 from memory_web.admin.access_keys import AccessKeys
+from memory_web.admin.model_configuration import Assignment
 from memory_web.app import create_app
 from memory_web.config import WebSettings
 from memory_web.install import install_web
@@ -398,10 +399,11 @@ class SummaryProxyTests(DatabaseTestCase):
         self.assertNotIn(patch["content"], sent)
 
     def test_configured_default_http_summary_adapter_only_calls_fake_upstream(self):
-        from dataclasses import replace
-
-        settings = replace(self.settings, summary_model="synthetic-summary")
-        with TestClient(create_app(settings), base_url=ORIGIN) as worker:
+        app = create_app(self.settings)
+        config = app.state.model_config
+        platform_id = next(iter(config.snapshot.platforms))
+        config.set_role("summary", Assignment(platform_id, "synthetic-summary"))
+        with TestClient(app, base_url=ORIGIN) as worker:
             for question in ("第一句", "第二句"):
                 response = worker.post(
                     "/v1/chat/completions",

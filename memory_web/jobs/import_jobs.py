@@ -132,7 +132,7 @@ class ImportJobs:
 
         def record(event):
             check_lock()
-            safe = dict(item_id=item['id'], stage=event['stage'], model=self.model.role.model,
+            safe = dict(item_id=item['id'], stage=event['stage'], model=event['model'],
                 state=event['state'], usage=safe_usage(event.get('usage')))
             if event.get('code'):
                 safe['code'] = event['code']

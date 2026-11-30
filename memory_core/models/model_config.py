@@ -68,7 +68,7 @@ class RecallModelsConfig:
             raise ValueError("召回岗位单次超时必须是正数")
 
     @classmethod
-    def from_env(cls, environ=None):
+    def from_env(cls, environ=None, *, load_chat_roles=True):
         env = os.environ if environ is None else environ
         roles = {}
         for name, prefix in (
@@ -77,6 +77,8 @@ class RecallModelsConfig:
             ("reranker", "DOCUMENT_RERANK"),
             ("selector", "FINAL_RERANK"),
         ):
+            if not load_chat_roles and name in ("cleaner", "selector"):
+                continue
             roles[name] = ModelRole(
                 *(
                     env.get("MEMORY_" + prefix + suffix) or None

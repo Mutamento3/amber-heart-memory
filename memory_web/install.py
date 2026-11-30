@@ -14,6 +14,7 @@ from memory_core.storage.schema import TOPIC_DETAILS_VERSION
 MIGRATION = Path(__file__).with_name("migrations") / "001_admin_auth.sql"
 MIGRATION_2 = MIGRATION.with_name("002_space_access_keys.sql")
 MIGRATION_3 = MIGRATION.with_name("003_erase_revoked_key_ciphertext.sql")
+MIGRATION_4 = MIGRATION.with_name("004_model_configuration.sql")
 
 
 def fingerprint(connection):
@@ -33,12 +34,11 @@ def fingerprint(connection):
 
 
 def install_web(dsn):
-    migration = MIGRATION.read_text(encoding="utf-8")
-    checksum = hashlib.sha256(migration.encode()).hexdigest()
-    migration_2 = MIGRATION_2.read_text(encoding="utf-8")
-    checksum_2 = hashlib.sha256(migration_2.encode()).hexdigest()
-    migration_3 = MIGRATION_3.read_text(encoding="utf-8")
-    checksum_3 = hashlib.sha256(migration_3.encode()).hexdigest()
+    migrations = [path.read_text(encoding="utf-8") for path in (MIGRATION, MIGRATION_2, MIGRATION_3, MIGRATION_4)]
+    checksums = {
+        "migration" if version == 1 else f"migration_{version}": hashlib.sha256(migration.encode()).hexdigest()
+        for version, migration in enumerate(migrations, 1)
+    }
     with connect(dsn) as connection:
         connection.execute("SELECT pg_advisory_xact_lock(7242261002)")
         core = connection.execute(
@@ -57,19 +57,20 @@ def install_web(dsn):
                 record = json.loads(previous["record"])
             except (ValueError, TypeError):
                 raise InstallationMismatch("网页 schema 没有有效版本记录") from None
-            expected = dict(version=record.get('version'), migration=checksum,
-                catalog=fingerprint(connection), application_role=core['application_role'])
-            if record.get('version') in (2, 3):
-                expected['migration_2'] = checksum_2
-            if record.get('version') == 3:
-                expected['migration_3'] = checksum_3
-            if not previous["owns"] or record.get('version') not in (1,2,3) or record != expected:
+            version = record.get("version")
+            if not previous["owns"] or type(version) is not int or not 1 <= version <= len(migrations):
+                raise InstallationMismatch("网页结构、权限或迁移不一致；不会覆盖已有对象")
+            expected = dict(version=version, catalog=fingerprint(connection),
+                application_role=core['application_role'], **dict(list(checksums.items())[:version]))
+            if record != expected:
                 raise InstallationMismatch(
                     "网页结构、权限或迁移不一致；不会覆盖已有对象"
                 )
-            if record['version'] == 3:
+            if version == len(migrations):
                 return False
         else:
+            version = 0
+        for migration in migrations[version:]:
             connection.execute(migration)
         role = sql.Identifier(core["application_role"])
         connection.execute(
@@ -80,19 +81,15 @@ def install_web(dsn):
                 "GRANT SELECT,INSERT,UPDATE,DELETE ON memory_web.admin_sessions,memory_web.admin_login_attempts TO {}"
             ).format(role)
         )
-        if not previous or record['version'] == 1:
-            connection.execute(migration_2)
-        connection.execute(migration_3)
         # Ordinary workers may authenticate and show keys, but only the
         # configuration owner can issue or revoke them.
         connection.execute(sql.SQL('GRANT SELECT ON memory_web.space_access_keys TO {}').format(role))
+        connection.execute(sql.SQL('GRANT SELECT ON memory_web.model_platforms,memory_web.model_roles TO {}').format(role))
         record = dict(
-            version=3,
-            migration=checksum,
-            migration_2=checksum_2,
-            migration_3=checksum_3,
+            version=len(migrations),
             catalog=fingerprint(connection),
             application_role=core["application_role"],
+            **checksums,
         )
         connection.execute(
             sql.SQL("COMMENT ON SCHEMA memory_web IS {}").format(

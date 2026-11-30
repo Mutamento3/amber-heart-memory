@@ -14,12 +14,12 @@ python3 -m memory_core.storage.install --dimensions 1536
 python3 -m memory_web.install
 ```
 
-安装使用显式导出的 `MEMORY_INSTALL_DSN`。网页迁移独占 `memory_web` schema：版本 1 保存管理员会话与登录限速，版本 2 新增空间访问钥匙密文，版本 3 清除历史作废密文并约束有效钥匙才有密文；schema 注释保存版本、逐版迁移和结构校验，升级保留已有会话，不修改旧迁移文件或核心迁移历史。重复安装核对所有者、结构和授权；出现不一致会停止。只使用核心库/CLI 时不需要安装网页结构或登录。
+安装使用显式导出的 `MEMORY_INSTALL_DSN`。网页迁移独占 `memory_web` schema。版本 1–3 保存管理员会话、登录限速和空间访问钥匙，版本 4 新增模型平台和后台岗位配置。schema 注释保存版本、逐版迁移和结构校验。升级保留已有会话，重复安装会核对所有者、结构和授权，发现不一致时停止。只使用核心库或 CLI 时无需安装网页结构或登录。
 
 网页环境变量见 `.env.example`。程序不自动加载任何 `.env`、旧项目配置或数据库 service 文件：
 
 - `MEMORY_DSN`：核心登记的普通应用角色，用于草稿、检索和登录会话。
-- `MEMORY_CONFIG_DSN`：核心迁移/配置所有者，仅供服务端初始化空间模板和修改参与者配置。
+- `MEMORY_CONFIG_DSN`：核心迁移和配置所有者，供服务端初始化空间模板、修改参与者和写模型配置。
 - `MEMORY_WEB_ORIGIN`：浏览器访问的完整 HTTPS 来源，含非默认端口时也要保留端口；不带路径和末尾斜线。
 - `MEMORY_WEB_PASSWORD_FILE`：源码和网页静态目录之外的私有密码哈希文件绝对路径。
 
@@ -103,9 +103,30 @@ Origin: https://memory.example.org
 
 ## 模型边界
 
-召回的嵌入、关键词清洗、文档第一级精排与聊天第二级精排已有 HTTP 实现，配置及降级见 [核心模型配置](../memory_core/README.md#召回岗位配置)。网页默认装配这些岗位，配置嵌入时启动先核对维度；审核收录也使用该嵌入。抽取岗位仍只提供协议和显式固定响应，摘要、日记配置见下文，不会隐式装配假模型。草稿确认在未配置嵌入时明确失败，保留草稿；浏览、关键词搜索、参与者和主题不依赖模型。
+嵌入和第一级精排继续从环境读取，部署时配置嵌入会先核对维度，审核收录也使用该嵌入。摘要、日记、抽卡、关键词、第二级精排、回执补判、主题总结、书签整理和图片描述使用数据库中的后台岗位配置。草稿确认在未配置嵌入时明确失败并保留草稿。浏览、关键词搜索、参与者和主题无需调用模型。
 
-仅合成材料验收时显式设置 `MEMORY_WEB_FIXED_MODELS_FILE`，文件格式沿用 `memory_core.testing.fixed_models.FixedModels`；每个输入必须有预先声明的响应。未知输入明确失败，页面标识当前处于固定假响应验收模式。`testing/data.py` 仅生成合成原料和固定响应。固定响应模式不触发真实岗位探测；真实型号选择、成本与质量需在试用时另行验证，抽取接入尚未完成。
+合成材料验收可显式设置 `MEMORY_WEB_FIXED_MODELS_FILE`，文件格式沿用 `memory_core.testing.fixed_models.FixedModels`。每个输入必须有预先声明的响应，未知输入会明确失败，页面会标识固定假响应验收模式。`testing/data.py` 仅生成合成原料和固定响应。
+
+### 模型平台与后台岗位接口
+
+首次启动从现有环境导入模型配置。`MEMORY_UPSTREAM_BASE_URL` 和 `MEMORY_UPSTREAM_API_KEY` 成为默认平台，岗位专用地址和 key 组合相同的合并为同一平台。备用模型起初沿用对应岗位的平台，以后可以单独选择。后台调用从内存读取配置，保存成功后下一次调用生效。服务使用已有的 `MEMORY_ACCESS_KEY_MASTER_KEY` 加密 API key。
+
+这些接口沿用上文的管理登录、来源和 CSRF 校验。`{id}` 是平台的内部 ID，岗位使用这个 ID，平台名称创建后固定且不能含 `/`。平台响应展示 `key_last4`，长度不超过四位时该字段为 `null`。删除未被岗位引用的默认平台后，默认平台留空。没有默认平台时，新增平台会成为默认。
+
+| 操作 | 方法和路径 | 请求体 |
+|---|---|---|
+| 读取平台 | `GET /api/model-platforms` | — |
+| 新增平台 | `POST /api/model-platforms` | `name`、`base_url`、`api_key` |
+| 删除平台 | `DELETE /api/model-platforms/{id}` | `{}`。被主岗位或备用岗位引用时返回 409 及 `roles` |
+| 更新 API key | `PUT /api/model-platforms/{id}/key` | `api_key` |
+| 测试任意平台 | `POST /api/model-platforms/test` | `base_url`、`api_key`、可选 `model` |
+| 测试已存平台 | `POST /api/model-platforms/{id}/test` | 可选 `model` |
+| 刷新平台模型 | `POST /api/model-platforms/{id}/models/refresh` | `{}` |
+| 保存聊天模型清单 | `PUT /api/model-platforms/{id}/chat-models` | `models`，可包含手填型号 |
+| 读取岗位 | `GET /api/model-roles` | — |
+| 保存岗位 | `PUT /api/model-roles/{name}` | `platform_id`、`model`。摘要、日记和图片描述另接受 `backup_platform_id`、`backup_model`。空对象清除岗位配置 |
+
+连接测试先请求 OpenAI 兼容的 `/models`。如果拉取失败且提供了型号，再发送一条简短的聊天请求，返回测试结果。当前聊天转发仍使用环境中的主上游。嵌入省略专用地址和 key 时也继续使用环境中的主上游。
 
 ### 第一级精排配置
 
@@ -183,7 +204,7 @@ Kelivo 可按上述方式配置；本批已用官方 Python SDK 客户端完成�
 
 每日新增独立 `recent_notes` 任务，先于该批日记执行，不依赖日记成功。它收取任务日期之前所有业务日的待整理书签，按记录时间新到旧插在相应分区顶部；漏跑多天会一起补上。四个分区更新、版本号增加一次、删除这一批书签与任务完成在同一事务中提交。只有待整理的书签、没有对话的空间也会参与调度。无新增书签时不改变书签内容版本。
 
-秘书整理只由管理员发起，不在夜里调用模型。`MEMORY_RECENT_NOTES_TIDY_MODEL` 为独立型号；`BASE_URL/API_KEY` 均留空时复用主上游，成对填写时使用专用上游。秘书调用在 OpenRouter、DeepSeek、硅基流动和 OpenAI 上按对应字段启用思考并请求中等强度，实际强度由供应商和型号决定。其他兼容地址沿用供应商默认行为。单次总时限 `MEMORY_RECENT_NOTES_TIDY_TIMEOUT_SECONDS` 默认 300 秒。字数线 `MEMORY_RECENT_NOTES_SOFT_LIMIT=3500`、目标 `MEMORY_RECENT_NOTES_TARGET=3000`，按去掉空白后的字符数计算，目标须为正整数且不超过字数线。
+秘书整理只由管理员发起，使用书签整理岗位。秘书调用在 OpenRouter、DeepSeek、硅基流动和 OpenAI 上按对应字段启用思考并请求中等强度，实际强度由供应商和型号决定。其他兼容地址沿用供应商默认行为。单次总时限 `MEMORY_RECENT_NOTES_TIDY_TIMEOUT_SECONDS` 默认 300 秒。字数线 `MEMORY_RECENT_NOTES_SOFT_LIMIT=3500`、目标 `MEMORY_RECENT_NOTES_TARGET=3000`，按去掉空白后的字符数计算，目标须为正整数且不超过字数线。
 
 提示词只读取 `memory_core/prompts/snapshot_tidy.md`，逐项 replace `{{…}}`，保留 JSON 示例的花括号。四区分别使用周期/健康/长期/日常前缀。沿用自用版的结果校验：无效、重复目标、重叠、跨分区或不合规则的建议丢弃并说明原因；未超线不接受删除；带★的原文禁止删除，改写后保留★。模型拒绝、截断、无效 JSON 不采用，不自动重试付费调用。
 
@@ -323,11 +344,8 @@ Kelivo 可按上述方式配置；本批已用官方 Python SDK 客户端完成�
 | `MEMORY_SUMMARY_RETAIN_TURNS` | 2；至少保留一轮，默认两轮等于四条。 |
 | `MEMORY_SUMMARY_ROLLUP_TRIGGER` | 8；至少三份，合并批量固定为三。 |
 | `MEMORY_SUMMARY_MAX_HISTORY_CHARS` | 30000；异常长原话的 Unicode 字符兜底预算，包括跨日接力，不含图片数据。 |
-| `MEMORY_SUMMARY_MODEL` | 显式指定摘要型号，无硬编码默认型号。未配置时保留原话并记录配置错误，不装配假模型。 |
-| `MEMORY_SUMMARY_BACKUP_MODEL` | 可选备用型号；每个型号最多尝试两次，主型号两次均失败后切换备用。 |
-| `MEMORY_SUMMARY_BASE_URL` / `MEMORY_SUMMARY_API_KEY` | 默认同时复用主聊天上游；专用地址和钥匙须成对配置，钥匙不进日志。 |
 
-摘要调用使用配置上游的 [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)，只有完整 `stop` 正文才采用；空回复、截断、HTTP/网络错误按失败处理，按上表顺序重试。每次调用使用摘要岗位时限，不跟随重定向，不加载私人配置；真实摘要质量与供应商兼容性仍需真实接入验收。
+摘要使用摘要岗位的主平台与型号。未配置时保留原话并记录配置错误。每个型号最多尝试两次，主型号两次均失败时尝试可选的备用配置。只有完整 `stop` 正文才采用，空回复、截断和请求错误都算失败。调用使用摘要岗位时限。[Chat Completions 接口](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)
 
 30,000 字符是异常长原话的兜底预算，正常聊天仍由 28 条触发摘要；它不是 token 数，也不是整个模型上下文的上限。摘要失败或后台尚未完成时，若原话仍超预算，本轮只带预算内的最近完整轮次，并在补充上下文中明确说明省略了多少轮，涉及细节时请 AI 向空间设置中的用户确认；当前用户消息保持完整。单轮原话本身超预算时整轮省略，不截半句话。被省略轮次仍在数据库，`context_manifest.history_omitted` 保存其编号和数量，对话页显示同一事实；摘要结果、人设、召回和当前消息不在这个原话预算内，实际型号窗口需要另行核对。
 
@@ -352,21 +370,18 @@ Kelivo 可按上述方式配置；本批已用官方 Python SDK 客户端完成�
 
 | 环境配置 | 默认与含义 |
 | --- | --- |
-| `MEMORY_DIARY_MODEL` | 必须显式指定；未配置时保留原话并记录安全配置错误，不装配假模型。 |
-| `MEMORY_DIARY_BACKUP_MODEL` | 可选，主型号失败后尝试一次。 |
-| `MEMORY_DIARY_BASE_URL` / `MEMORY_DIARY_API_KEY` | 默认同时复用主上游，也可成对指定专用地址/钥匙；钥匙不进日志。 |
 | `MEMORY_DIARY_RECENT_COUNT` | 3；同时控制自然日回看范围和最多篇数，0 关闭注入。 |
 | `MEMORY_DIARY_BACKFILL_DAYS` | 30；补写天数的上限，同时受原话保留期约束。 |
 | `MEMORY_DAILY_RUN_TIME` | 留空为配置分界小时后的第 15 分钟；或填写严格晚于分界的 HH:MM。 |
 
-日记与摘要共享公开 Chat Completions 传输，型号、凭据与错误码按岗位分开，不改变主聊天上游。完整 stop 正文须至少 100 字，含拒绝话术或过短时尝试备用。输入包含全日正文，本批不做静默裁剪，真实型号窗口和质量仍需接入验证。
+日记使用日记岗位的平台和型号，未配置时保留原话并记录配置错误。完整 `stop` 正文须至少 100 字。主模型失败、含拒绝话术或过短时，尝试可选的备用配置一次。输入包含全日正文。
 
 记忆页有“记忆卡片 / 日记”分栏。日记支持分页、展开阅读和编辑，采用细线列表与同排日期。保存使用日记自己的修订号，过时编辑返回 409 并保留输入；离开页面、切换分栏/空间会保护未保存内容。用户修改后标记“已修改”，不受原话到期影响。接口为 `GET /api/spaces/{space}/diaries`、`GET/PATCH /api/spaces/{space}/diaries/{id}`；编辑沿用管理员登录、来源、JSON、CSRF 和空间校验。
 
 
 ### 每日抽卡与审核方式（4A）
 
-`MEMORY_EXTRACTION_MODEL` 必须显式填写，没有默认或隐藏备用型号；未配置完整岗位时跳过抽卡，不把日期永久记成“已跳过”，概览显示“未配置”，配置后可补抽保留期内日期。`MEMORY_EXTRACTION_BASE_URL` / `MEMORY_EXTRACTION_API_KEY` 同时留空时复用主上游，也可成对设置。两步使用同一显式型号、现有筛选/结构提示词和解析约定，经公开 Chat Completions 传输调用；失败不改用其他型号。固定假响应仅在明确配置测试文件时启用。
+抽卡使用抽卡岗位的平台和型号。未配置时跳过抽卡，概览显示“未配置”，配置后可补抽保留期内日期。筛选和结构化都使用同一岗位的 Chat Completions 接口和既有提示词、解析约定。固定假响应仅在明确配置测试文件时启用。
 
 服务每天在日记尝试之后处理前一日期的当前采用正文。`MEMORY_EXTRACTION_BACKFILL_DAYS` 默认 30，可配 1–30，同时受原话保留期约束；安装时区、业务日和 `MEMORY_DAILY_RUN_TIME` 与日记共用。空日和已到期材料跳过，生成中或工具等待的轮次稍后重试。失败五分钟后重试，已成功步骤、草稿与审核结果复用；两步未全部成功时不自动通过任何新草稿，不写不完整的正式卡。完整卡片可逐张提交，后续卡失败不撤销已经完整入库的卡。
 
@@ -385,7 +400,7 @@ Kelivo 可按上述方式配置；本批已用官方 Python SDK 客户端完成�
 
 每日顺序为日记、抽卡、回执补判、月度主题总结（每月 3 日）、到期自动入库、归档、保留期清理。
 
-回执补判是可选岗位（`MEMORY_RECEIPT_JUDGE_MODEL`，地址和 key 默认复用主上游，关闭思考）。它为前一业务日挑出“注入了卡片、但最终请求回执仍为未报告”的当前轮次，把卡片和 AI 最终正文打包，一晚通常一两次调用，由小模型判断每轮用了哪几张卡。结果按模型回执的同一规则计数：同一时间线位置只计一次，`last_used_at` 取该轮完成时间且不会往回改；状态记为 `judged` / `judged_unused`，页面显示“夜间补判使用 / 夜间补判未使用”，并计入归档回执率。只认该轮实际注入的编号（接受数字字符串）；模型漏掉的轮次，或只给出无效编号的轮次，保持未报告，与实时回执一致。写入时每轮单独提交，并先取得与实时存档相同的空间对话锁，再核对该轮仍是当前版本、未删除且仍未报告，所以与同位置的重新生成交错时也只计一次。输出格式错误会重试一次，仍失败则任务记失败、下次重试，已写入的批次不会重复计数。已知限制：分批中途失败后重试，任务结果里的轮数只统计重试那次处理的轮次，卡片计数本身不受影响。补判的是“回复是否基于卡片说话”，同一件事也可能出自当天原话，偶有误判；归档要隔数月未用才动手，影响有限。未配置时不建任务。
+回执补判是可选岗位，使用配置的平台与型号并关闭思考。它为前一业务日挑出“注入了卡片、但最终请求回执仍为未报告”的当前轮次，把卡片和 AI 最终正文打包，一晚通常一两次调用，由小模型判断每轮用了哪几张卡。结果按模型回执的同一规则计数：同一时间线位置只计一次，`last_used_at` 取该轮完成时间且不会往回改；状态记为 `judged` / `judged_unused`，页面显示“夜间补判使用 / 夜间补判未使用”，并计入归档回执率。只认该轮实际注入的编号（接受数字字符串）；模型漏掉的轮次，或只给出无效编号的轮次，保持未报告，与实时回执一致。写入时每轮单独提交，并先取得与实时存档相同的空间对话锁，再核对该轮仍是当前版本、未删除且仍未报告，所以与同位置的重新生成交错时也只计一次。输出格式错误会重试一次，仍失败则任务记失败、下次重试，已写入的批次不会重复计数。已知限制：分批中途失败后重试，任务结果里的轮数只统计重试那次处理的轮次，卡片计数本身不受影响。补判的是“回复是否基于卡片说话”，同一件事也可能出自当天原话，偶有误判；归档要隔数月未用才动手，影响有限。未配置时不建任务。
 
 归档复用每日任务的同空间锁、日期幂等键与失败重试，不依赖抽卡型号是否配置；只有导入卡片、没有对话的空间也会检查，样本不足时跳过。归档与恢复均不调用模型。期限、回执统计口径和已知限制见[核心归档规则](../memory_core/README.md#在场卡片归档与恢复版本-17)。
 
@@ -396,7 +411,7 @@ Kelivo 可按上述方式配置；本批已用官方 Python SDK 客户端完成�
 
 ## 主题总结与审核（4D）
 
-显式设置 `MEMORY_TOPIC_SUMMARY_MODEL` 才生成主题总结；未填时跳过，概览显示“未配置”。`MEMORY_TOPIC_SUMMARY_BASE_URL / API_KEY` 同时留空时复用主上游，同时填写时使用岗位专用地址和钥匙。不自动选择主聊天型号；审核生效仍使用同一嵌入岗位。窗口张数配置和核心规则见[主题总结](../memory_core/README.md#主题总结版本-18)，提示词集中在 `memory_core/lifecycle/topic_summary_text.py`，名字来自空间设置，正文限 80–350 字。调用使用 `temperature=0` 和 `max_tokens=12000`；单个窗口失败会记录，其他窗口继续生成。
+主题总结使用主题总结岗位的平台和型号。未配置时跳过，概览显示“未配置”。审核生效仍使用同一嵌入岗位。窗口张数配置和核心规则见[主题总结](../memory_core/README.md#主题总结版本-18)，提示词集中在 `memory_core/lifecycle/topic_summary_text.py`，名字来自空间设置，正文限 80–350 字。调用使用 `temperature=0` 和 `max_tokens=12000`；单个窗口失败会记录，其他窗口继续生成。
 
 每日计划使用安装时区和 `MEMORY_DAILY_RUN_TIME`。每月 3 日创建当月任务，按已结束月份积累；同空间不并发执行，批次与每日任务记录防重复。失败窗口保留失败记录和用量，未处理的来源留待下次月度整理。若当月任务本身失败或中断，可以在 3 日之后续跑。已知限制：服务整个 3 日都未运行且没有建立当月任务时，新的整理要等下月 3 日；卡片保留，不补造过去的运行记录。超过窗口上限时先报错，不调用模型，不截断来源。
 
@@ -414,7 +429,7 @@ Kelivo 可按上述方式配置；本批已用官方 Python SDK 客户端完成�
 
 ## 图片描述（3F）
 
-设置 `MEMORY_IMAGE_DESCRIPTION_MODEL` 启用能看图的聊天兼容岗位；不选择默认型号，没配置时保持原占位。`MEMORY_IMAGE_DESCRIPTION_BASE_URL / API_KEY` 成对配置，均留空则复用主上游。`MEMORY_IMAGE_DESCRIPTION_BACKUP_MODEL` 可选，仅在 `content_filter`、结构化拒绝或明确的内容拦截错误码时换用（兼容 [OpenRouter 官方错误结构](https://openrouter.ai/docs/api_reference/errors-and-debugging)的 `error.metadata.error_type` 和旧版 403 + `reasons`；不保存其中的原始输入）；连接、鉴权、限流、截断和普通接口错误不切型号，也不重复尝试。没有协议标记、只用普通文字表达的拒绝无法可靠识别，不靠猜词触发备用。
+选择能看图的 Chat Completions 兼容平台和型号以启用图片描述岗位。未配置时保持原占位。备用配置可选，仅在 `content_filter`、结构化拒绝或明确的内容拦截错误码时换用（兼容 [OpenRouter 官方错误结构](https://openrouter.ai/docs/api_reference/errors-and-debugging)的 `error.metadata.error_type` 和旧版 403 + `reasons`；不保存其中的原始输入）；连接、鉴权、限流、截断和普通接口错误不切型号，也不重复尝试。没有协议标记、只用普通文字表达的拒绝无法可靠识别，不靠猜词触发备用。
 
 只处理普通聊天中本轮用户发来的图片。非聊天请求、前端旧历史、工具结果及工具续轮不重复描述。图片按 [Chat Completions 官方接口定义](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)的 `image_url` 入参传给配置的模型，不在服务器下载或落盘；描述请求使用 `max_tokens=800`，型号须支持该兼容格式。当轮原图仍完整交给主模型，即使主模型不支持图片，也不使用描述替换它。
 

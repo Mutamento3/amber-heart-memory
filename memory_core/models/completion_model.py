@@ -33,9 +33,9 @@ class CompletionModel:
     def __init__(
         self,
         *,
-        endpoint,
-        key,
-        model,
+        endpoint=None,
+        key=None,
+        model=None,
         backup=None,
         role,
         transport=None,
@@ -50,8 +50,17 @@ class CompletionModel:
     def validate_content(self, content):
         """Roles can reject unusable text before the next model attempt."""
 
+    def targets(self):
+        if not self.endpoint or not self.key:
+            return ()
+        return tuple((self.endpoint, self.key, model) for model in self.models)
+
+    def options_for(self, endpoint):
+        return self.request_options
+
     async def complete(self, prompt, material=None):
-        if not self.endpoint or not self.key or not self.models:
+        targets = self.targets()
+        if not targets:
             raise CompletionModelError(self.role + "_model_unconfigured")
         last_error = self.role + "_upstream_failed"
         last_exception = None
@@ -65,16 +74,16 @@ class CompletionModel:
                 dict(role="user", content=material),
             ]
         )
-        attempts = (model for model in self.models for _ in range(self.attempts_per_model))
-        for model in attempts:
+        attempts = (target for target in targets for _ in range(self.attempts_per_model))
+        for endpoint, key, model in attempts:
             value = None
             try:
                 value = await post_json(
-                    self.endpoint,
-                    self.key,
+                    endpoint,
+                    key,
                     "chat/completions",
                     dict(
-                        self.request_options,
+                        self.options_for(endpoint),
                         model=model,
                         stream=False,
                         messages=messages,

@@ -1,21 +1,13 @@
 """Configured summary role sharing the public text-completion transport."""
 
-from .completion_model import CompletionModel, CompletionModelError as SummaryModelError
+from .completion_model import ConfiguredCompletionModel, CompletionModelError as SummaryModelError
 
 
-class SummaryModel(CompletionModel):
+class SummaryModel(ConfiguredCompletionModel):
     attempts_per_model = 2
 
-    def __init__(self, settings, *, transport=None):
-        super().__init__(
-            endpoint=settings.summary_base_url or settings.upstream_base_url,
-            key=settings.summary_api_key or settings.upstream_api_key,
-            model=settings.summary_model,
-            backup=settings.summary_backup_model,
-            role="summary",
-            timeout=settings.summary_timeout_seconds,
-            transport=transport,
-        )
+    def __init__(self, settings, *, transport=None, model_config=None):
+        super().__init__(settings, "summary", transport=transport, model_config=model_config)
 
     async def summarize(self, prompt, material):
         return await self.complete(prompt, material)

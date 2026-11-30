@@ -390,16 +390,25 @@ class RecentNoteWebTests(DatabaseTestCase):
             self.assertEqual(self.latest()['status'],'running')
         self.write(self.path+'/tidy/cancel')
 
-    def test_default_http_role_uses_main_upstream_without_injected_model(self):
+    def set_secretary_platform(self, http, headers, provider):
+        response = http.post('/api/model-platforms', headers=headers,
+            json=dict(name='Secretary', base_url=provider.url, api_key='synthetic-upstream'))
+        self.assertEqual(response.status_code,201,response.text)
+        response = http.put('/api/model-roles/recent_notes_tidy', headers=headers,
+            json=dict(platform_id=response.json()['id'], model='synthetic-secretary'))
+        self.assertEqual(response.status_code,200,response.text)
+
+    def test_default_http_role_uses_saved_platform_without_injected_model(self):
         self.login()
         self.edit('health','2026年11月8日 复查重复内容')
         with ProviderServer() as provider:
             provider.replies['synthetic-secretary'] = json.dumps(self.model.payload)
-            settings = replace(self.settings,upstream_base_url=provider.url,recent_notes_tidy_model='synthetic-secretary')
-            application = create_app(settings)
+            application = create_app(self.settings)
             with TestClient(application,base_url=ORIGIN) as http:
                 login = http.post('/api/login',headers={'Origin':ORIGIN},json=dict(password='synthetic admin')).json()
-                response = http.post(self.path+'/tidy/start',headers={'Origin':ORIGIN,'X-CSRF-Token':login['csrf']},json={})
+                headers = {'Origin':ORIGIN,'X-CSRF-Token':login['csrf']}
+                self.set_secretary_platform(http, headers, provider)
+                response = http.post(self.path+'/tidy/start',headers=headers,json={})
                 self.assertEqual(response.status_code,200,response.text)
                 http.portal.call(application.state.recent_note_tidy.drain)
                 self.assertEqual(http.get(self.path+'/tidy').json()['job']['status'],'done')
@@ -414,13 +423,14 @@ class RecentNoteWebTests(DatabaseTestCase):
         self.login()
         self.edit('health','不能丢掉的原文')
         with ProviderServer() as provider:
-            settings = replace(self.settings,upstream_base_url=provider.url,recent_notes_tidy_model='synthetic-secretary')
-            application = create_app(settings)
+            application = create_app(self.settings)
             with TestClient(application,base_url=ORIGIN) as http:
                 login = http.post('/api/login',headers={'Origin':ORIGIN},json=dict(password='synthetic admin')).json()
+                headers = {'Origin':ORIGIN,'X-CSRF-Token':login['csrf']}
+                self.set_secretary_platform(http, headers, provider)
                 for finish,content,refusal in [('length','{}',None),('stop',json.dumps(self.model.payload),'refused'),('stop','invalid json',None)]:
                     provider.hook = lambda path,body: (200,dict(choices=[dict(finish_reason=finish,message=dict(content=content,refusal=refusal))]))
-                    response = http.post(self.path+'/tidy/start',headers={'Origin':ORIGIN,'X-CSRF-Token':login['csrf']},json={})
+                    response = http.post(self.path+'/tidy/start',headers=headers,json={})
                     self.assertEqual(response.status_code,200,response.text)
                     http.portal.call(application.state.recent_note_tidy.drain)
                     self.assertEqual(http.get(self.path+'/tidy').json()['job']['status'],'failed')

@@ -22,11 +22,13 @@ class HTTPRecallModels:
         main_url=None,
         main_key=None,
         transport=None,
+        chat_role=None,
     ):
         self.config, self.dimensions, self.transport = config, dimensions, transport
         self.embedding = config.embedding.resolve(main_url, main_key)
         self.cleaner = config.cleaner.resolve(main_url, main_key)
         self.selector = config.selector.resolve(main_url, main_key)
+        self.chat_role = chat_role
         # The document reranker uses its own endpoint and credentials.
         self.reranker = config.reranker
 
@@ -121,10 +123,12 @@ class HTTPRecallModels:
         return model.complete_sync(prompt, query)["content"]
 
     def clean_query(self, query, *, prompt):
-        return self._chat(self.cleaner, "keyword", prompt, query)
+        role = self.chat_role("keyword") if self.chat_role else self.cleaner
+        return self._chat(role, "keyword", prompt, query)
 
     def select(self, query, candidate_ids, *, prompt):
-        return self._chat(self.selector, "final_rerank", prompt, query)
+        role = self.chat_role("final_rerank") if self.chat_role else self.selector
+        return self._chat(role, "final_rerank", prompt, query)
 
     def prepare_rerank_query(self, query):
         if self.config.document_rerank_format == "voyage":

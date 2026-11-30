@@ -1,7 +1,7 @@
 """Explicit two-step chat role; existing prompts and parsers stay in the core."""
 
 from memory_core.models.completion_model import CompletionModel, CompletionModelError, json_object_options
-from memory_core.models.model_config import ModelRole
+from .role_config import role_reader
 
 
 def safe_usage(value):
@@ -48,19 +48,16 @@ def safe_usage(value):
 
 
 class ExtractionModel:
-    def __init__(self, settings, *, transport=None, fixed_models=None):
-        self.role = ModelRole(
-            settings.extraction_model,
-            settings.extraction_base_url,
-            settings.extraction_api_key,
-        ).resolve(settings.upstream_base_url, settings.upstream_api_key)
+    def __init__(self, settings, *, transport=None, fixed_models=None, model_config=None):
+        self.read_roles = role_reader(settings, "extraction", model_config)
         self.transport = transport
         self.timeout = settings.extraction_timeout_seconds
         self.fixed_models = fixed_models
 
     @property
     def configured(self):
-        return bool(self.role.model and (self.fixed_models or self.role.configured))
+        role, _ = self.read_roles()
+        return bool(role.model and (self.fixed_models or role.configured))
 
     def stage(self, name, record_call):
         if name not in ("selection", "structure"):
@@ -74,30 +71,31 @@ class ExtractionStage:
 
     def extract(self, prompt):
         owner = self.owner
+        role, _ = owner.read_roles()
         try:
             if owner.fixed_models is not None:
                 value = dict(
                     content=owner.fixed_models.extract(prompt),
-                    model=owner.role.model,
+                    model=role.model,
                     usage=None,
                 )
             else:
                 model = CompletionModel(
-                    endpoint=owner.role.base_url,
-                    key=owner.role.api_key,
-                    model=owner.role.model,
+                    endpoint=role.base_url,
+                    key=role.api_key,
+                    model=role.model,
                     role="extraction_" + self.name,
                     timeout=owner.timeout,
                     transport=owner.transport,
                     # Same as the self-hosted extractor: malformed JSON wastes a retry.
-                    request_options=json_object_options(owner.role.base_url),
+                    request_options=json_object_options(role.base_url),
                 )
                 value = model.complete_sync(prompt)
         except Exception as exc:
             self.record(
                 dict(
                     stage=self.name,
-                    model=owner.role.model,
+                    model=role.model,
                     usage=safe_usage(getattr(exc, "usage", None)),
                     state="failed",
                     code=(

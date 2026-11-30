@@ -27,6 +27,7 @@ from memory_core.storage.space import Participant, SpaceConfiguration
 from memory_core.tests.support import DatabaseTestCase
 from memory_core.testing.provider_server import ProviderServer
 from memory_web.admin.access_keys import AccessKeys
+from memory_web.admin.model_configuration import Assignment
 from memory_web.app import create_app
 from memory_web.config import WebSettings
 from memory_web.install import install_web
@@ -134,6 +135,8 @@ class MCPTests(DatabaseTestCase):
         self.assertEqual(self.rpc('tools/list', headers={'Origin': 'https://other.example.test'}).status_code, 403)
         self.keys.revoke('one')
         self.assertEqual(self.rpc('tools/list').status_code, 401)
+        config = self.application.state.model_config
+        config.delete_platform(next(iter(config.snapshot.platforms)))
         with TestClient(create_app(WebSettings(self.app, self.owner, ORIGIN, self.settings.password_file)), base_url=ORIGIN) as unconfigured:
             self.assertEqual(unconfigured.post('/mcp', headers=self.auth(), json=body).status_code, 503)
 
@@ -247,19 +250,27 @@ class MCPTests(DatabaseTestCase):
     def test_default_factory_uses_configured_http_roles_without_llm_selection(self):
         self.card()
         with ProviderServer() as provider:
+            provider.replies['synthetic-keywords'] = '合成'
             settings = replace(self.settings, upstream_base_url=provider.url, recall_models=RecallModelsConfig(
                 embedding=ModelRole('synthetic-embedding'), cleaner=ModelRole('synthetic-keywords'),
                 reranker=ModelRole('synthetic-document', provider.url, 'synthetic-rerank-key'),
                 selector=ModelRole('synthetic-selector')))
-            with TestClient(create_app(settings), base_url=ORIGIN) as http:
+            app = create_app(settings)
+            config = app.state.model_config
+            platform = config.add_platform('Recall', provider.url, 'synthetic-upstream')
+            config.set_role('keyword', Assignment(platform.id, 'synthetic-keywords'))
+            config.set_role('final_rerank', Assignment(platform.id, 'synthetic-selector'))
+            with TestClient(app, base_url=ORIGIN) as http:
                 response = http.post('/mcp', headers={**self.auth(), 'Accept': 'application/json, text/event-stream'},
-                    json=dict(jsonrpc='2.0', id=1, method='tools/call', params=dict(name='memory', arguments=dict(action='search', query='合成'))))
+                    json=dict(jsonrpc='2.0', id=1, method='tools/call', params=dict(name='memory',
+                        arguments=dict(action='search', query='请从以前的记忆里找一下这张合成卡片'))))
                 self.assertEqual(response.status_code, 200, response.text)
                 self.assertFalse(response.json()['result']['isError'])
                 self.assertIn('合成卡片', response.text)
             paths = [request['path'] for request in provider.requests]
             self.assertIn('/v1/embeddings', paths)
             self.assertIn('/v1/rerank', paths)
+            self.assertTrue(any(request['body'].get('model') == 'synthetic-keywords' for request in provider.requests))
             self.assertFalse(any(request['body'].get('model') == 'synthetic-selector' for request in provider.requests))
 
     def test_card_deleted_while_document_rerank_is_waiting_is_not_returned(self):

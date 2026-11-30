@@ -64,11 +64,19 @@ from .version import VERSION
 from .admin.static_assets import StaticAssets
 from .config import WebSettings
 from .admin.access_keys import AccessKeys, KeyConfigurationError
+from .admin.model_configuration import ModelConfiguration
+from .admin.model_routes import attach_model_configuration
 from .proxy.proxy import attach_proxy
 from .hooks import EVENTS as HOOK_EVENTS, attach_hooks
 from .mcp.mcp import attach_mcp
 from .jobs.daily_jobs import DailyJobs
+from .models.diary_model import DiaryModel
 from .models.extraction_model import ExtractionModel
+from .models.image_model import ImageModel
+from .models.receipt_judge_model import ReceiptJudgeModel
+from .models.recent_note_model import RecentNoteTidyModel
+from .models.summary_model import SummaryModel
+from .models.topic_summary_model import TopicSummaryModel
 from .admin.import_routes import attach_imports, is_import_upload
 
 LOG = logging.getLogger("memory_web")
@@ -179,7 +187,8 @@ def create_app(
     recent_note_models=None,
     update_checker=None,
 ):
-    settings = settings or WebSettings.from_env()
+    legacy_settings = (lambda: settings) if settings is not None else WebSettings.from_env
+    settings = settings or WebSettings.from_env(load_model_roles=False)
     sessions = Sessions(settings.dsn, settings.password_file)
     catalog = Catalog(settings.dsn)
     updates = update_checker or UpdateChecker()
@@ -198,22 +207,24 @@ def create_app(
             raise ValueError("请先升级 memory_core 到版本 9，以支持固定主题模板")
         if settings.upstream_base_url and version < DIARY_VERSION:
             raise ValueError("启用托管代理前请先升级 memory_core 到版本 13")
-        if settings.image_description_model and version < IMAGE_DESCRIPTION_VERSION:
-            raise ValueError('启用图片描述前请先升级 memory_core 到版本 19')
-        if settings.recent_notes_tidy_model and version < RECENT_NOTES_VERSION:
-            raise ValueError('启用秘书整理前请先升级 memory_core 到版本 20')
-        if settings.topic_summary_model and version < TOPIC_SUMMARY_VERSION:
-            raise ValueError('启用主题总结前请先升级 memory_core 到版本 18')
-        if settings.extraction_model and version < DELAYED_APPROVAL_VERSION:
-            raise ValueError("启用每日抽卡与到期审核前请先升级 memory_core 到版本 16")
         if settings.access_key_master and not connection.execute("SELECT to_regclass('memory_web.space_access_keys') AS table_name").fetchone()['table_name']:
             raise ValueError('启用访问钥匙前请先运行 memory_web.install 升级网页结构')
         if settings.access_key_master:
             nullable = connection.execute("SELECT is_nullable FROM information_schema.columns WHERE table_schema='memory_web' AND table_name='space_access_keys' AND column_name='ciphertext'").fetchone()
             if not nullable or nullable['is_nullable'] != 'YES':
                 raise ValueError('请先运行 memory_web.install 升级作废钥匙清理结构')
-    with connect(settings.dsn) as connection:
         connection.execute("SELECT digest FROM memory_web.admin_sessions LIMIT 0")
+        if not connection.execute("SELECT to_regclass('memory_web.model_platforms') AS table_name").fetchone()["table_name"]:
+            raise ValueError("请先运行 memory_web.install 升级模型配置结构")
+    model_config = ModelConfiguration(settings, legacy_settings)
+    for role, minimum_version, label in (
+        ("image_description", IMAGE_DESCRIPTION_VERSION, "图片描述"),
+        ("recent_notes_tidy", RECENT_NOTES_VERSION, "书签整理"),
+        ("topic_summary", TOPIC_SUMMARY_VERSION, "主题总结"),
+        ("extraction", DELAYED_APPROVAL_VERSION, "每日抽卡与到期审核"),
+    ):
+        if version < minimum_version and model_config.models_for(role)[0].model:
+            raise ValueError(f"启用{label}前请先升级 memory_core 到版本 {minimum_version}")
     embedder, model_name = None, "unconfigured"
     providers = None
     if settings.fixed_models_file:
@@ -227,32 +238,35 @@ def create_app(
             installed["settings"]["dimensions"],
             main_url=settings.upstream_base_url,
             main_key=settings.upstream_api_key,
+            chat_role=lambda role: model_config.models_for(role)[0],
         )
         if providers.embedding.configured:
             embedder = providers
             model_name = providers.embedding.model
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
+    app.state.model_config = model_config
+    attach_model_configuration(app, model_config)
     keys = AccessKeys(settings.dsn, settings.config_dsn, settings.access_key_master) if settings.access_key_master else None
     attach_proxy(
         app,
         settings,
         keys,
         models=recall_models or embedder or providers,
-        summary_models=summary_models,
-        image_models=image_models,
+        summary_models=summary_models or SummaryModel(settings, model_config=model_config),
+        image_models=image_models or ImageModel(settings, model_config=model_config),
     )
     daily = DailyJobs(
         settings,
         CoreSettings(**installed["settings"]),
-        model=diary_models,
+        model=diary_models or DiaryModel(settings, model_config=model_config),
         enabled=version >= DIARY_VERSION,
         clock=daily_clock,
-        topic_summary_models=topic_summary_models,
-        receipt_judge_models=receipt_judge_models,
+        topic_summary_models=topic_summary_models or TopicSummaryModel(settings, model_config=model_config),
+        receipt_judge_models=receipt_judge_models or ReceiptJudgeModel(settings, model_config=model_config),
         extraction_models=extraction_models
         or ExtractionModel(
-            settings, fixed_models=embedder if settings.fixed_models_file else None
+            settings, fixed_models=embedder if settings.fixed_models_file else None, model_config=model_config,
         ),
         embedder=embedder,
         embedding_model=model_name,
@@ -491,7 +505,8 @@ def create_app(
             raise HTTPException(404, "空间不存在")
 
     from .admin.recent_note_routes import attach_recent_notes
-    attach_recent_notes(app, settings, require_space, enabled=version>=RECENT_NOTES_VERSION, model=recent_note_models)
+    attach_recent_notes(app, settings, require_space, enabled=version>=RECENT_NOTES_VERSION,
+        model=recent_note_models or RecentNoteTidyModel(settings, model_config=model_config))
     attach_imports(app,settings,require_space,enabled=version>=IMPORT_VERSION,
         model=daily.extraction_models,clock=daily_clock,embedder=embedder,embedding_model=model_name)
 

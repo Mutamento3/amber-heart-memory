@@ -22,6 +22,7 @@ from memory_core.testing.provider_server import ProviderServer
 from memory_core.tests.support import DatabaseTestCase
 from memory_core.tests.test_image_descriptions import result,body
 from memory_web.admin.access_keys import AccessKeys
+from memory_web.admin.model_configuration import Assignment
 from memory_web.app import create_app
 from memory_web.config import WebSettings
 from memory_web.models.image_model import ImageModel
@@ -246,7 +247,7 @@ class ImageProxyTests(DatabaseTestCase):
         response=self.post(model='synthetic-error');self.assertEqual(response.status_code,429,response.text)
         self.drain();self.assertIsNotNone(self.row()['image_descriptions'])
         self.assertNotIn('合成图像的客观描述',response.text)
-    def test_explicit_default_http_role_uses_only_fake_provider_and_inherits_main_credentials(self):
+    def test_configured_http_role_uses_saved_platform_and_credentials(self):
         server=ProviderServer();self.addCleanup(server.close)
         seen=[]
         def respond(path,payload):
@@ -254,8 +255,12 @@ class ImageProxyTests(DatabaseTestCase):
             if payload['model']=='synthetic-vision':return 200,completion('默认 HTTP 岗位生成的合成描述。')
             return 200,completion('主模型合成回复。')
         server.hook=respond
-        settings=replace(self.settings,upstream_base_url=server.url,image_description_model='synthetic-vision')
-        with TestClient(create_app(settings),base_url=ORIGIN) as http:
+        settings=replace(self.settings,upstream_base_url=server.url)
+        app = create_app(settings)
+        config = app.state.model_config
+        platform = config.add_platform('Vision', server.url, 'synthetic-main-key')
+        config.set_role('image_description', Assignment(platform.id, 'synthetic-vision'))
+        with TestClient(app,base_url=ORIGIN) as http:
             response=http.post('/v1/chat/completions',headers=self.auth,json=body(1));self.assertEqual(response.status_code,200,response.text)
             http.portal.call(http.app.state.proxy.drain)
         self.assertEqual([p['model'] for p in seen].count('synthetic-vision'),1)

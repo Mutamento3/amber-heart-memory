@@ -606,6 +606,10 @@ class ProxyTests(DatabaseTestCase):
 
     def test_master_mismatch_is_clear_503_for_proxy_and_admin(self):
         settings = replace(self.settings, access_key_master=Fernet.generate_key().decode())
+        with self.assertRaisesRegex(KeyConfigurationError, '无法解密平台 API key'):
+            create_app(settings)
+        config = self.application.state.model_config
+        config.delete_platform(next(iter(config.snapshot.platforms)))
         with TestClient(create_app(settings), base_url=ORIGIN) as client:
             response = client.get('/v1/models', headers=self.auth)
             self.assertEqual(response.status_code, 503)

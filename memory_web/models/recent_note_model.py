@@ -2,12 +2,14 @@
 
 from urllib.parse import urlsplit
 
-from .completion_model import CompletionModel
+from .completion_model import ConfiguredCompletionModel
 
 
-class RecentNoteTidyModel(CompletionModel):
-    def __init__(self, settings, *, transport=None):
-        endpoint = settings.recent_notes_tidy_base_url or settings.upstream_base_url
+class RecentNoteTidyModel(ConfiguredCompletionModel):
+    def __init__(self, settings, *, transport=None, model_config=None):
+        super().__init__(settings, "recent_notes_tidy", transport=transport, model_config=model_config)
+
+    def options_for(self, endpoint):
         host = urlsplit(endpoint or '').hostname
         options = dict(max_tokens=32000)
         if host == 'openrouter.ai':
@@ -19,15 +21,11 @@ class RecentNoteTidyModel(CompletionModel):
         elif host == 'api.openai.com':
             options.pop('max_tokens')
             options.update(max_completion_tokens=32000, reasoning_effort='medium')
-        super().__init__(endpoint=endpoint,
-            key=settings.recent_notes_tidy_api_key or settings.upstream_api_key,
-            model=settings.recent_notes_tidy_model, role='recent_notes_tidy',
-            timeout=settings.recent_notes_tidy_timeout_seconds, transport=transport,
-            request_options=options)
+        return options
 
     @property
     def configured(self):
-        return bool(self.models and self.endpoint and self.key)
+        return bool(self.targets())
 
     async def generate(self, prompt, material):
         return await self.complete(prompt, material)

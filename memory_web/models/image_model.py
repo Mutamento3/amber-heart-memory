@@ -2,27 +2,33 @@
 
 from memory_core.models.http_transport import post_json,ModelCallError,is_content_filter
 from memory_core.conversations.image_descriptions import validate_results
-from memory_core.models.model_config import ModelRole
 from .extraction_model import safe_usage
+from .role_config import role_reader
 
 
 class ImageModel:
-    def __init__(self,settings,*,transport=None):
-        self.role=ModelRole(settings.image_description_model,settings.image_description_base_url,
-            settings.image_description_api_key).resolve(settings.upstream_base_url,settings.upstream_api_key)
-        self.models=list(dict.fromkeys(m for m in (self.role.model,settings.image_description_backup_model) if m))
+    def __init__(self,settings,*,transport=None,model_config=None):
+        self.read_roles = role_reader(settings, "image_description", model_config)
         self.settings,self.transport=settings,transport
+
+    @property
+    def role(self):
+        primary, _ = self.read_roles()
+        return primary
 
     @property
     def configured(self):
         return self.role.configured
 
     async def describe(self,image,prompt):
+        roles = self.read_roles()
+        keys = tuple(role.api_key for role in roles) + (self.settings.upstream_api_key,)
         calls=[]
-        for model in self.models:
+        for role in dict.fromkeys(role for role in roles if role.model):
+            model = role.model
             value=None
             try:
-                value=await post_json(self.role.base_url,self.role.api_key,'chat/completions',dict(
+                value=await post_json(role.base_url,role.api_key,'chat/completions',dict(
                     model=model,stream=False,max_tokens=800,messages=[dict(role='user',content=[
                         dict(type='image_url',image_url=image),dict(type='text',text=prompt)])]),
                     role='image_description',timeout=self.settings.image_description_timeout_seconds,
@@ -39,7 +45,7 @@ class ImageModel:
                 if choice.get('finish_reason')!='stop' or not isinstance(content,str) or not content.strip():
                     raise ModelCallError('image_description_invalid_response')
                 description=content.strip()
-                if any(key and key in description for key in (self.role.api_key,self.settings.upstream_api_key)):
+                if any(key and key in description for key in keys):
                     raise ModelCallError('image_description_invalid_response')
                 call=dict(model=model,state='succeeded',usage=safe_usage(value.get('usage')),code=None)
                 result=dict(description=description,calls=calls+[call])

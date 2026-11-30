@@ -140,7 +140,7 @@ python3 -m memory_core.storage.space --space example-space \
 
 ## 召回岗位配置
 
-`RecallModelsConfig.from_env()` 只读显式环境，不加载 `.env` 或旧网关配置。四个岗位前缀为 `MEMORY_EMBEDDING`、`MEMORY_KEYWORD`、`MEMORY_DOCUMENT_RERANK`、`MEMORY_FINAL_RERANK`，各自支持 `_MODEL`、`_BASE_URL`、`_API_KEY`。没有默认型号；专用地址/key 必须成对填写，省略时复用 `MEMORY_UPSTREAM_BASE_URL` / `MEMORY_UPSTREAM_API_KEY`。第一级精排单独填写地址、key 和型号，接口格式由 `MEMORY_DOCUMENT_RERANK_FORMAT` 选择，默认 `voyage`，通用格式用 `cohere`。见[硅基流动配置示例](../memory_web/README.md#第一级精排配置)。
+核心库和 CLI 的 `RecallModelsConfig.from_env()` 读取显式环境。四个岗位前缀为 `MEMORY_EMBEDDING`、`MEMORY_KEYWORD`、`MEMORY_DOCUMENT_RERANK`、`MEMORY_FINAL_RERANK`，各自支持 `_MODEL`、`_BASE_URL`、`_API_KEY`。嵌入、关键词和第二级精排省略专用地址和 key 时复用 `MEMORY_UPSTREAM_BASE_URL` / `MEMORY_UPSTREAM_API_KEY`。第一级精排使用专用地址、key 和型号，接口格式由 `MEMORY_DOCUMENT_RERANK_FORMAT` 选择，默认 `voyage`，通用格式用 `cohere`。Amber Heart 网页服务的关键词和第二级精排从数据库读取。[网页岗位配置](../memory_web/README.md#模型平台与后台岗位接口) · [硅基流动配置示例](../memory_web/README.md#第一级精排配置)
 
 嵌入采用 [OpenAI 格式](https://developers.openai.com/api/docs/guides/embeddings)，不发送缩维参数；启动时用固定短文本核对安装维度，每次返回也复核维度、有限数值和非零向量。审核收录与召回使用同一个适配器。已经写入卡片后，即使同维度也不能随意换嵌入型号，现有坐标需要重算。关键词与最终精排沿用现有提示词和输出解析。两种第一级精排格式均须返回完整、不重复的文档排序，否则第一级退回粗排顺序。Voyage 请求沿用供应商默认的输入截断。
 

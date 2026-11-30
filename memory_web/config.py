@@ -180,12 +180,15 @@ class WebSettings:
         return "__Host-memory-admin" if self.secure else "memory-admin-local"
 
     @classmethod
-    def from_env(cls):
+    def from_env(cls, *, load_model_roles=True):
         def required(name):
             value = os.environ.get(name)
             if not value:
                 raise ValueError("未设置 " + name)
             return value
+
+        def legacy(name):
+            return (os.environ.get("MEMORY_" + name) or None) if load_model_roles else None
 
         fixed = os.environ.get("MEMORY_WEB_FIXED_MODELS_FILE")
         try:
@@ -234,33 +237,33 @@ class WebSettings:
             turn_timeout,
             recall_timeout,
             previous_messages,
-            os.environ.get("MEMORY_SUMMARY_MODEL") or None,
-            os.environ.get("MEMORY_SUMMARY_BACKUP_MODEL") or None,
-            os.environ.get("MEMORY_SUMMARY_BASE_URL") or None,
-            os.environ.get("MEMORY_SUMMARY_API_KEY") or None,
-            os.environ.get("MEMORY_DIARY_MODEL") or None,
-            os.environ.get("MEMORY_DIARY_BACKUP_MODEL") or None,
-            os.environ.get("MEMORY_DIARY_BASE_URL") or None,
-            os.environ.get("MEMORY_DIARY_API_KEY") or None,
-            RecallModelsConfig.from_env(),
-            os.environ.get("MEMORY_EXTRACTION_MODEL") or None,
-            os.environ.get("MEMORY_EXTRACTION_BASE_URL") or None,
-            os.environ.get("MEMORY_EXTRACTION_API_KEY") or None,
-            os.environ.get("MEMORY_TOPIC_SUMMARY_MODEL") or None,
-            os.environ.get("MEMORY_TOPIC_SUMMARY_BASE_URL") or None,
-            os.environ.get("MEMORY_TOPIC_SUMMARY_API_KEY") or None,
-            os.environ.get('MEMORY_IMAGE_DESCRIPTION_MODEL') or None,
-            os.environ.get('MEMORY_IMAGE_DESCRIPTION_BACKUP_MODEL') or None,
-            os.environ.get('MEMORY_IMAGE_DESCRIPTION_BASE_URL') or None,
-            os.environ.get('MEMORY_IMAGE_DESCRIPTION_API_KEY') or None,
+            legacy("SUMMARY_MODEL"),
+            legacy("SUMMARY_BACKUP_MODEL"),
+            legacy("SUMMARY_BASE_URL"),
+            legacy("SUMMARY_API_KEY"),
+            legacy("DIARY_MODEL"),
+            legacy("DIARY_BACKUP_MODEL"),
+            legacy("DIARY_BASE_URL"),
+            legacy("DIARY_API_KEY"),
+            RecallModelsConfig.from_env(load_chat_roles=load_model_roles),
+            legacy("EXTRACTION_MODEL"),
+            legacy("EXTRACTION_BASE_URL"),
+            legacy("EXTRACTION_API_KEY"),
+            legacy("TOPIC_SUMMARY_MODEL"),
+            legacy("TOPIC_SUMMARY_BASE_URL"),
+            legacy("TOPIC_SUMMARY_API_KEY"),
+            legacy("IMAGE_DESCRIPTION_MODEL"),
+            legacy("IMAGE_DESCRIPTION_BACKUP_MODEL"),
+            legacy("IMAGE_DESCRIPTION_BASE_URL"),
+            legacy("IMAGE_DESCRIPTION_API_KEY"),
             image_timeout,image_concurrency,image_pending,image_max,
             **model_timeouts,
-            receipt_judge_model=os.environ.get('MEMORY_RECEIPT_JUDGE_MODEL') or None,
-            receipt_judge_base_url=os.environ.get('MEMORY_RECEIPT_JUDGE_BASE_URL') or None,
-            receipt_judge_api_key=os.environ.get('MEMORY_RECEIPT_JUDGE_API_KEY') or None,
-            recent_notes_tidy_model=os.environ.get('MEMORY_RECENT_NOTES_TIDY_MODEL') or None,
-            recent_notes_tidy_base_url=os.environ.get('MEMORY_RECENT_NOTES_TIDY_BASE_URL') or None,
-            recent_notes_tidy_api_key=os.environ.get('MEMORY_RECENT_NOTES_TIDY_API_KEY') or None,
+            receipt_judge_model=legacy("RECEIPT_JUDGE_MODEL"),
+            receipt_judge_base_url=legacy("RECEIPT_JUDGE_BASE_URL"),
+            receipt_judge_api_key=legacy("RECEIPT_JUDGE_API_KEY"),
+            recent_notes_tidy_model=legacy("RECENT_NOTES_TIDY_MODEL"),
+            recent_notes_tidy_base_url=legacy("RECENT_NOTES_TIDY_BASE_URL"),
+            recent_notes_tidy_api_key=legacy("RECENT_NOTES_TIDY_API_KEY"),
             recent_notes_soft_limit=recent_limit,
             recent_notes_target=recent_target,
             import_concurrency=import_concurrency,

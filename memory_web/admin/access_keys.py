@@ -19,13 +19,17 @@ class KeyConfigurationError(RuntimeError):
     pass
 
 
+def key_cipher(master_key):
+    try:
+        return Fernet(master_key.encode('ascii'))
+    except (ValueError, UnicodeError, AttributeError):
+        raise ValueError('访问钥匙主密钥格式无效') from None
+
+
 class AccessKeys:
     def __init__(self, app_dsn, config_dsn, master_key):
         self.app_dsn, self.config_dsn = app_dsn, config_dsn
-        try:
-            self.cipher = Fernet(master_key.encode('ascii'))
-        except (ValueError, UnicodeError, AttributeError):
-            raise ValueError('访问钥匙主密钥格式无效') from None
+        self.cipher = key_cipher(master_key)
 
     def _decode(self, ciphertext):
         try:

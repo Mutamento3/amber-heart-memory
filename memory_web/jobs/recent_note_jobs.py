@@ -35,7 +35,7 @@ class RecentNoteTidyJobs:
 
     async def start(self, space):
         if not self.model.configured:
-            raise ValueError('尚未配置秘书整理模型和上游，请先填写 MEMORY_RECENT_NOTES_TIDY_MODEL')
+            raise ValueError('尚未配置书签整理岗位的模型和平台')
         store = await run_in_threadpool(self.store, space)
         manager = store.tidy_lock()
         acquired = await run_in_threadpool(manager.__enter__)

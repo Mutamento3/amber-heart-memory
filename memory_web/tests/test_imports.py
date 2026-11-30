@@ -13,6 +13,7 @@ from time import sleep
 import unittest
 from unittest.mock import AsyncMock, patch
 
+from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
 from memory_core.storage.config import Settings
@@ -97,6 +98,7 @@ class WebImportTests(DatabaseTestCase):
         self.responses=SyntheticImportHTTP()
         self.server.hook=self.responses.respond
         self.settings=WebSettings(self.app,self.owner,ORIGIN,password,
+            access_key_master=Fernet.generate_key().decode(),
             extraction_model='synthetic-import-model',extraction_base_url=self.server.url,
             extraction_api_key='synthetic-provider')
         self.real_import_start=ImportJobs.start
@@ -900,7 +902,9 @@ class WebImportTests(DatabaseTestCase):
     def test_default_missing_model_allows_preview_and_explicitly_blocks_confirmation(self):
         response=self.upload()
         identifier=response.json()['id']
-        self.application.state.imports.model.role=replace(self.application.state.imports.model.role,model=None)
+        changed = self.http.put('/api/model-roles/extraction', json={},
+            headers={'Origin': ORIGIN, 'X-CSRF-Token': self.csrf})
+        self.assertEqual(changed.status_code, 200, changed.text)
         self.assertEqual(self.post(self.path+'/'+identifier+'/preview').status_code,200)
         self.assertEqual(self.post(self.path+'/'+identifier+'/confirm').status_code,503)
         self.assertEqual(self.http.get(self.path+'/'+identifier).json()['status'],'preview')

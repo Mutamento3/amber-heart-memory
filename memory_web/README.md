@@ -109,7 +109,7 @@ Origin: https://memory.example.org
 
 ### 模型平台与后台岗位接口
 
-管理网页的“设置 → 模型配置”分为“平台”“聊天模型”“后台工作模型”。聊天模型清单点保存后生效，后台岗位选好平台和模型后自动保存。页面底部显示安装时设定的嵌入和第一级精排型号，平台页会提示运行环境中仍保留的可删除旧变量。
+管理网页的“设置 → 模型配置”分为“平台”“聊天模型”“后台工作模型”。聊天模型清单点保存后生效。后台岗位按写作、判断和图片描述分组，点岗位进去选平台与模型，选好后自动保存。末组显示安装时设定的嵌入和第一级精排型号。
 
 首次启动从现有环境导入模型配置。`MEMORY_UPSTREAM_BASE_URL` 和 `MEMORY_UPSTREAM_API_KEY` 成为默认平台，岗位专用地址和 key 组合相同的合并为同一平台。备用模型起初沿用对应岗位的平台，以后可以单独选择。聊天和后台调用从内存读取配置，保存成功后下一次调用生效。服务使用已有的 `MEMORY_ACCESS_KEY_MASTER_KEY` 加密 API key。
 
@@ -117,7 +117,7 @@ Origin: https://memory.example.org
 
 | 操作 | 方法和路径 | 请求体 |
 |---|---|---|
-| 读取安装型号和可清理变量名 | `GET /api/model-configuration/status` | — |
+| 读取嵌入与第一级精排的安装型号 | `GET /api/model-configuration/status` | — |
 | 读取平台 | `GET /api/model-platforms` | — |
 | 新增平台 | `POST /api/model-platforms` | `name`、`base_url`、`api_key` |
 | 删除平台 | `DELETE /api/model-platforms/{id}` | `{}`。被主岗位或备用岗位引用时返回 409 及 `roles` |
@@ -501,10 +501,10 @@ Operit：MCP 配置页 →“导入”→“远程”，“主机地址”填完
 
 管理员接口：`GET /api/spaces/{space}/imports` 查看配置与进度，`POST .../imports/upload?source=chatgpt|claude|gemini|deepseek|kelivo|operit|memory&filename=...` 以 `application/octet-stream` 上传一个原文件，`GET .../imports/{id}` 查看任务，`POST .../{id}/preview` / `confirm` 接收 `selected_conversations` 或 `date_start/date_end`，Kelivo 和 Operit 可同时传聊天对话、聊天日期及 `selected_memories`，预览返回 `assistant_groups` 和 `memory_groups`，`confirm` 可另传布尔值 `auto_approve`，`POST .../{id}/retry` 以及 `POST .../{id}/stop`、`/discard`、`/end` 接收空对象。其余操作保持 JSON；全部使用管理员 Cookie、Origin 和 CSRF，不接受空间访问钥匙。实际请求体上限为 90 MiB，nginx 样例同步限制为 90m。ZIP 内相关 JSON 解压后累计上限为 1 GiB，Kelivo 聊天数据库解压后上限同为 1 GiB。JSON 使用流式解析并分批入队，Kelivo 把备份数据库流式解压到磁盘后只读打开，缺少记忆表时从 `settings.json` 读取对应的记忆列表。确认只读元数据，首次打开 Kelivo 或 Operit 预览也会读取记忆条目正文供用户选择。上传、Gemini 按日排序和 Kelivo 数据库的临时文件放在密码文件所在的私有状态目录（默认是磁盘 app_state 卷），该目录须可写，完成或出错后清除临时文件。不要把此目录改为 tmpfs，否则磁盘暂存仍会占用容器内存。
 
-## 新版本提醒与记忆说明
+## 新版本提醒与记忆说明书
 
 `memory_web/version.py` 记当前版本，发版时随更新日志一起改。概览接口额外返回 `version` 和 `update`：服务启动时和之后每天向 GitHub 查一次公开仓库最近的正式 Release（失败一小时后重试，查不到不报错），只看正文含隐藏标记 `<!-- 提醒更新 -->` 的版本，其中最新的一个大于当前版本时 `update` 才非空，含 `current`、`latest`、`notes`（该 Release 正文 `---` 之上的中文部分，去掉标记；只有标记时为空）和更新日志链接。概览右上角据此显示“有新版本”按钮，并在打开概览时自动弹出一次更新卡片，“我知道了”按版本记在浏览器里，按钮留到升级为止。`MEMORY_UPDATE_CHECK=false` 关闭检查。配置接口返回 `version`，设置页底部显示当前版本。
 
-概览“后台整理状态”的每日抽卡一行附带每天的整理时间（`daily_extraction.run_time`，按安装时区，默认业务日分界后 15 分钟）。记忆说明是固定的翻页卡片，不读取数据：每个浏览器第一次打开概览时自动弹出一次（和更新卡片不同时弹），之后从设置页最上面或“开始使用”卡片打开。
+概览“后台整理状态”的每日抽卡一行附带每天的整理时间（`daily_extraction.run_time`，按安装时区，默认业务日分界后 15 分钟）。记忆说明书按主题分篇，可在设置的“记忆”组或概览“开始使用”卡片的可选项中打开。
 
-设置页“访问钥匙”下的接入指南是固定的弹窗，分 Kelivo、Operit 两份，接口地址、MCP 地址和当前钥匙由页面填入（钥匙只显示末四位，复制得到全文）。代理把 Kelivo 的固定英文标题提示词，以及 Operit 后台功能固定的中英文系统提示词（起标题、自带记忆整理与分类、对话总结、MCP 工具包描述、翻译、AI 生成角色卡，出自 Operit 的 `FunctionalPrompts.kt`），识别为非聊天请求：原样转发，不注入记忆、不存档、不抽卡。这些请求若被当成聊天存下，会进入之后每一轮的最近聊天。接入指南和记忆说明都写明：开新对话不会清空琥珀之心记下的聊天。
+设置页“访问钥匙”下的接入指南是固定的弹窗，分 Kelivo、Operit 两份，接口地址、MCP 地址和当前钥匙由页面填入（钥匙只显示末四位，复制得到全文）。代理把 Kelivo 的固定英文标题提示词，以及 Operit 后台功能固定的中英文系统提示词（起标题、自带记忆整理与分类、对话总结、MCP 工具包描述、翻译、AI 生成角色卡，出自 Operit 的 `FunctionalPrompts.kt`），识别为非聊天请求：原样转发，不注入记忆、不存档、不抽卡。这些请求若被当成聊天存下，会进入之后每一轮的最近聊天。接入指南和记忆说明书都提到，开新对话不会清空琥珀之心记下的聊天。

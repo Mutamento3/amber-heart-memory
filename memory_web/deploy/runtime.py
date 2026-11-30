@@ -9,24 +9,25 @@ from memory_core.storage.config import Settings
 from memory_core.models.http_models import EmbeddingDimensionError, HTTPRecallModels
 from memory_core.models.http_transport import ModelCallError
 from memory_core.models.model_config import ModelRole, RecallModelsConfig
+from memory_web.models.role_config import removable_model_env
 
 
-def verify_models(env, dimensions, *, transport=None):
+def verify_models(env, dimensions, *, transport=None, upgrade=False):
     """Probe each configured installation role without opening a database."""
     main_url = env.get("MEMORY_UPSTREAM_BASE_URL") or None
     main_key = env.get("MEMORY_UPSTREAM_API_KEY") or None
-    roles = (
+    roles = [
         ("嵌入", "EMBEDDING"),
         ("第一级精排", "DOCUMENT_RERANK"),
-        ("对话（轻任务）", "KEYWORD"),
-    )
+    ]
+    if not upgrade:
+        roles.append(("对话（轻任务）", "KEYWORD"))
     sample = "请找出与散步有关的记忆。"
 
     for label, name in roles:
         try:
             model_name = env.get(f"MEMORY_{name}_MODEL") or None
             if name == "KEYWORD":
-                # On upgrade the old keyword setting may outlive its migrated upstream.
                 if not (model_name and main_url and main_key):
                     continue
                 model = ModelRole(model_name, main_url, main_key)
@@ -76,6 +77,13 @@ def verify_models(env, dimensions, *, transport=None):
         print(f"{label}验证通过。", flush=True)
 
 
+def print_removable_model_env(env):
+    embedding = RecallModelsConfig.from_env(env, load_chat_roles=False).embedding
+    names = [name for name in removable_model_env(embedding) if name in env]
+    if names:
+        print(f"{'、'.join(names)} 已迁入网页配置，不再生效，可以从 .env 删除。", flush=True)
+
+
 def deploy_environment(env):
     values = {}
     for role, variable in (
@@ -101,14 +109,18 @@ def deploy_environment(env):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("install", "serve", "verify-models"))
+    parser.add_argument("action", choices=("install", "serve", "verify-models", "print-removable-model-env"))
+    parser.add_argument("--upgrade", action="store_true", help="verify only the roles still configured in the environment")
     parser.add_argument("--dimensions", type=int, default=1536)
     parser.add_argument("--timezone", default=Settings().timezone)
     parser.add_argument("--day-start-hour", type=int, default=Settings().day_start_hour)
     args = parser.parse_args()
+    if args.action == "print-removable-model-env":
+        print_removable_model_env(os.environ)
+        return
     if args.action == "verify-models":
         try:
-            verify_models(os.environ, Settings(args.dimensions).dimensions)
+            verify_models(os.environ, Settings(args.dimensions).dimensions, upgrade=args.upgrade)
         except ValueError as exc:
             parser.exit(2, f"安装停止：{exc}\n")
         return

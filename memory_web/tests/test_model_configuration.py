@@ -232,7 +232,7 @@ class ModelConfigurationTests(DatabaseTestCase):
         self.assertNotIn("MEMORY_DOCUMENT_RERANK_MODEL", standalone)
         self.assertNotIn("MEMORY_SUMMARY_TRIGGER_MESSAGES", standalone)
 
-    def test_status_exposes_only_model_names_and_present_obsolete_variables(self):
+    def test_status_exposes_only_installed_model_names_to_admin(self):
         install_web(self.owner)
         path = "/api/model-configuration/status"
         env = dict(
@@ -248,17 +248,4 @@ class ModelConfigurationTests(DatabaseTestCase):
         self.assertEqual(client.get(path).json(), {
             "embedding_model": "synthetic-embedding",
             "document_rerank_model": "synthetic-rerank",
-            "removable_env": ["MEMORY_DIARY_MODEL"],
         })
-        dedicated = dict(MEMORY_EMBEDDING_BASE_URL="https://embed.example.test/v1",
-            MEMORY_EMBEDDING_API_KEY="synthetic-embed-secret")
-        _, client = self.build(**env, **dedicated)
-        self.login(client)
-        self.assertEqual(client.get(path).json(), {
-            "embedding_model": "synthetic-embedding",
-            "document_rerank_model": "synthetic-rerank",
-            "removable_env": ["MEMORY_DIARY_MODEL", "MEMORY_UPSTREAM_BASE_URL", "MEMORY_UPSTREAM_API_KEY"],
-        })
-        _, client = self.build(**dedicated)
-        self.login(client)
-        self.assertEqual(client.get(path).json()["removable_env"], [])

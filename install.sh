@@ -2,7 +2,7 @@
 # Amber Heart 一键安装与升级。
 #
 # 首次运行：分别配置嵌入、可选的第一级精排和对话，生成 .env 后构建并启动。
-# 升级：保留已有 .env 的模型、地址和维度。
+# 升级：保留 .env 和数据库里的配置，提示可清理的旧模型变量。
 #
 # 非交互安装使用以下环境变量。留空的非密钥项用推荐值：
 #   AMBER_EMBEDDING_BASE_URL、AMBER_EMBEDDING_API_KEY、AMBER_EMBEDDING_MODEL、
@@ -254,7 +254,9 @@ wait_for_app() {
 
 main() {
   check_docker
+  local upgrade=0
   if [ -f "$ENV_FILE" ]; then
+    upgrade=1
     say "检测到已有 .env，按升级处理（配置保持不变）"
   else
     first_time_config
@@ -265,8 +267,10 @@ main() {
   say "构建程序镜像（首次需要几分钟）"
   compose build app
   say "验证模型接口"
+  local -a verify_args=(--dimensions "${dimensions:-1024}")
+  if [ "$upgrade" -eq 1 ]; then verify_args+=(--upgrade); fi
   compose run --rm --no-deps -T app python -m memory_web.deploy.runtime verify-models \
-    --dimensions "${dimensions:-1024}" || die "请修正 .env 中提示的岗位配置，然后重新运行 ./install.sh"
+    "${verify_args[@]}" || die "请修正 .env 中提示的岗位配置，然后重新运行 ./install.sh"
   say "启动数据库"
   compose up -d db
   wait_for_db
@@ -277,6 +281,9 @@ main() {
   say "启动记忆库"
   compose up -d
   wait_for_app
+  if [ "$upgrade" -eq 1 ]; then
+    compose exec -T app python -m memory_web.deploy.runtime print-removable-model-env
+  fi
 
   local origin
   origin=$(get_env MEMORY_WEB_ORIGIN)

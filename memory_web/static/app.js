@@ -2,7 +2,7 @@ import {coreMemoryPage, memosPage} from "./memos.js?v=40";
 import {importsPage} from "./imports.js?v=77";
 import {readPersonaFile} from "./persona-file.js?v=1";
 import {MANUAL} from "./manual.js?v=2";
-import {modelSettingsPage} from "./model-settings.js?v=13";
+import {modelSettingsPage} from "./model-settings.js?v=14";
 
 const basePath = new URL(import.meta.url).pathname.replace(
   /\/static\/app\.js$/,
@@ -740,7 +740,7 @@ function renderPage(main, page, epoch, view, read, fresh, keepView = () => {}) {
     case "bookmarks": return memosPage(main, deps);
     case "core-memory": return coreMemoryPage(main, deps);
     case "settings": return settingsPage(main, false, epoch, read);
-    case "set-models": return modelSettingsPage(main, {...deps, allowLeave, popupDialog, recallReason});
+    case "set-models": return modelSettingsPage(main, {...deps, allowLeave, popupDialog, recallReason, healthPath: url("/recall-health")});
     case "set-manual": return manualPage(main);
     default: return settingPage(main, page, epoch, read);
   }
@@ -812,6 +812,13 @@ async function overviewPage(main, epoch, read, fresh) {
     $(".update-chip", topbar).onclick = () => openUpdate(update);
   }
   autoPopup(update);
+  // A recall step that keeps failing for a reason the user can fix (B, 2026-11-29).
+  if (data.recall_problems?.length) $(".callout.calm", main)?.remove();
+  for (const problem of data.recall_problems || []) {
+    const installed = ["embedding", "document_rerank"].includes(problem.step);
+    const text = `${RECALL_STEPS[problem.step] || "检索"}的模型最近一直失败：${recallReason(problem.code)}${installed ? "。这一步是安装时设定的，要改 .env 后重新运行 ./install.sh" : ""}`;
+    $(".today-status", main).insertAdjacentHTML("beforebegin", `<p class="today-alert recall-alert">${esc(text)} <a href="${pageURL("set-models")}" data-go="set-models">去模型配置</a></p>`);
+  }
   const approval = data.auto_approval;
   if (data.pending && approval) {
     let schedule = "";
@@ -1768,7 +1775,8 @@ async function conversationsPage(main, epoch, read, keepView) {
         const snapshot = result.recall_snapshot || {};
         const receipt = result.requests.find((r) => String(r.id) === detail.dataset.request)?.usage_receipt || {};
         const problems = recallProblems(snapshot.errors);
-        target.innerHTML = `<p class="meta">${esc(snapshot.status === "timeout" && snapshot.cards?.length ? "召回超时，已用来得及找到的记忆" : recallStatus[snapshot.status] || "未记录召回")}</p>${problems ? `<p class="meta recall-problems">${esc(problems)}</p>` : ""}${(snapshot.cards || []).map((card) => `<div class="recalled-card"><h3>${esc(card.title || "未命名卡片")}<span class="receipt-label">${receiptLabel(receipt, card.memory_id)}</span></h3><p>${esc(card.content)}</p></div>`).join("") || '<p class="muted">本轮没有注入卡片。</p>'}`;
+        target.innerHTML = `<p class="meta">${esc(snapshot.status === "timeout" && snapshot.cards?.length ? "召回超时，已用来得及找到的记忆" : recallStatus[snapshot.status] || "未记录召回")}</p>${problems ? `<p class="meta recall-problems">${esc(problems)} <a href="${pageURL("set-models")}" data-go="set-models">去模型配置</a></p>` : ""}${(snapshot.cards || []).map((card) => `<div class="recalled-card"><h3>${esc(card.title || "未命名卡片")}<span class="receipt-label">${receiptLabel(receipt, card.memory_id)}</span></h3><p>${esc(card.content)}</p></div>`).join("") || '<p class="muted">本轮没有注入卡片。</p>'}`;
+        wireGo(target);
         detail.dataset.loaded = "1";
       } catch (error) {
         target.innerHTML = `<p class="error">${esc(error.message)}；收起后重新展开可重试。</p>`;

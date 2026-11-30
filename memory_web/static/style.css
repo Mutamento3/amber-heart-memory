@@ -773,6 +773,9 @@ button.model-add-platform-link { display: block; margin: 12px 0 0 2px; padding: 
 .model-role-caret { transform: rotate(90deg); }
 .model-role-label { display: flex; flex-direction: column; gap: 1px; padding: 5px 0; flex: 0 1 auto !important; min-width: 5.5em; }
 .model-role-note { font-size: 11px; color: var(--muted); line-height: 1.4; }
+.model-alert-note { color: var(--error); }
+.model-alert-dot::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: var(--error); vertical-align: 0.35em; }
+.recall-alert a, .recall-problems a { color: #984f58; white-space: nowrap; }
 .model-group-note { display: block; margin-top: 1px; font-size: 11px; font-weight: 400; }
 /* Model settings groups are soft blocks; rows inside have no dividers. */
 .model-settings .settings-groups { gap: 12px; }

@@ -28,11 +28,18 @@ const keyInput = '<label>API Key<input name="api_key" type="password" autocomple
 const feedback = '<p class="model-feedback meta" role="status"></p>';
 
 export async function modelSettingsPage(main, deps) {
-  const {api, esc, state, epoch, message, busy, allowLeave, popupDialog, recallReason} = deps;
+  const {api, esc, state, epoch, message, busy, allowLeave, popupDialog, recallReason, healthPath} = deps;
   const current = () => state.epoch === epoch;
-  const [platforms, roles, settings] = await Promise.all(
-    [PLATFORMS, ROLES, "/api/model-configuration/status"].map((path) => api(path, {notifyAuth: current})),
-  );
+  const [platforms, roles, settings, health] = await Promise.all([
+    ...[PLATFORMS, ROLES, "/api/model-configuration/status"].map((path) => api(path, {notifyAuth: current})),
+    healthPath ? api(healthPath, {notifyAuth: current}).catch(() => ({problems: []})) : {problems: []},
+  ]);
+  // Recall steps that keep failing, keyed by the row that can fix them.
+  const failing = {};
+  for (const problem of health.problems || []) {
+    const key = {cleaning: "keyword", llm_rerank: "final_rerank", embedding: "嵌入", document_rerank: "第一级精排"}[problem.step];
+    if (key) failing[key] = recallReason(problem.code);
+  }
   if (!current()) return;
 
   main.innerHTML = `<div class="model-settings"><div class="model-tabs" role="tablist" aria-label="模型配置">${TABS.map(([id, label]) =>
@@ -335,9 +342,12 @@ export async function modelSettingsPage(main, deps) {
       const role = roles[name];
       const platformId = backup ? role.backup_platform_id : role.platform_id;
       const model = backup ? role.backup_model : role.model;
-      const note = backup ? "" : `<span class="model-role-note">${ROLE_NOTES[name] || ""}</span>`;
+      const alert = !backup && failing[name];
+      const note = backup ? "" : alert
+        ? `<span class="model-role-note model-alert-note">最近一直失败：${esc(alert)}</span>`
+        : `<span class="model-role-note">${ROLE_NOTES[name] || ""}</span>`;
       return `<div class="setting-row model-role-row" data-role="${name}" data-backup="${backup ? 1 : 0}">
-        <span class="model-role-label"><span>${esc(ROLE_LABELS[name] || role.label)}</span>${note}</span><span class="setting-end">${display(platformId, model, backup ? "不用" : "未设置")}
+        <span class="model-role-label"><span${alert ? ' class="model-alert-dot"' : ""}>${esc(ROLE_LABELS[name] || role.label)}</span>${note}</span><span class="setting-end">${display(platformId, model, backup ? "不用" : "未设置")}
         <span class="setting-chevron model-role-caret" aria-hidden="true">›</span></span>
         <select class="model-role-select" aria-label="${esc(role.label)}${backup ? "备用模型" : "模型"}"></select></div>`;
     };
@@ -347,7 +357,9 @@ export async function modelSettingsPage(main, deps) {
       <h2>${title}</h2>${names.map((name) => row(name, false)).join("")}</section>`).join("")}
       <section class="settings-group"><h2>备用模型<span class="model-group-note">主模型调用失败时，换它再试一次</span></h2>${backups.map((name) => row(name, true)).join("")}</section>
       <section class="settings-group"><h2>安装时设定</h2>${installed.map(([label, model]) => `<div class="setting-row model-installed">
-        <span>${label}</span><span class="setting-current">${esc(model || "未设置")}</span></div>`).join("")}</section></div>`;
+        <span class="model-role-label"><span${failing[label] ? ' class="model-alert-dot"' : ""}>${label}</span>${failing[label]
+          ? `<span class="model-role-note model-alert-note">最近一直失败：${esc(failing[label])}。要改 .env 后重新运行 ./install.sh</span>` : ""}</span>
+        <span class="setting-current">${esc(model || "未设置")}</span></div>`).join("")}</section></div>`;
 
     const save = async (name, change) => {
       const role = roles[name];

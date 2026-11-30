@@ -77,6 +77,20 @@ def diary_excerpt(head, limit=120):
     return text if len(text) <= limit else text[:limit] + "…"
 
 
+
+def fixable_recall_reason(code):
+    """Group a stored ModelCallError code into a reason the user can fix, or None."""
+    text = str(code or "")
+    if text.endswith("_model_unconfigured"):
+        return "unconfigured"
+    if re.search(r"_http_40[13]$", text):
+        return "auth"
+    if text.endswith("_http_402"):
+        return "balance"
+    if text.endswith("_http_404"):
+        return "not_found"
+    return None
+
 class Catalog:
     def __init__(self, dsn):
         self.dsn = dsn
@@ -232,6 +246,7 @@ class Catalog:
             archive_health=archive_health,
             topic_summaries=summaries,
             overview_entries=overview_entries,
+            recall_problems=self.recall_health(space)["problems"],
             **counts,
         )
 
@@ -460,6 +475,39 @@ class Catalog:
             turn["tool_calls"] = tools_by_turn[turn["id"]]
         next_before = turns[-1]["position_id"] if turns else None
         return dict(items=list(reversed(turns)), total=total, has_more=has_more, next_before=next_before, size=size)
+
+    def recall_health(self, space):
+        """Recall steps that keep failing for a reason the user can fix.
+
+        Only the last 10 turns where recall actually ran count; a step is
+        reported when 8 or more of them failed with the same fixable reason.
+        Timeouts, rate limits and provider hiccups are left out: they clear up
+        on their own and there is nothing to change in the settings.
+        """
+        with connect(self.dsn) as c:
+            if not c.execute(
+                "SELECT to_regclass('memory_core.conversation_turns') AS value"
+            ).fetchone()["value"]:
+                return dict(problems=[])
+            rows = c.execute(
+                """SELECT recall_snapshot->'errors' AS errors FROM memory_core.conversation_turns
+                WHERE bot_id=%s AND history_state='current'
+                AND recall_snapshot->>'status' IN ('ok','empty','failed','timeout','degraded')
+                ORDER BY position_id DESC LIMIT 10""",
+                (space,),
+            ).fetchall()
+        counts = defaultdict(int)
+        samples = {}
+        for row in rows:
+            errors = row["errors"] if isinstance(row["errors"], dict) else {}
+            for step, code in errors.items():
+                reason = fixable_recall_reason(code)
+                if reason:
+                    counts[(step, reason)] += 1
+                    samples[(step, reason)] = code
+        problems = [dict(step=step, reason=reason, code=samples[(step, reason)], count=count, turns=len(rows))
+            for (step, reason), count in counts.items() if count >= 8]
+        return dict(problems=problems)
 
     def conversation_recall(self, space, identifier):
         with connect(self.dsn) as c:

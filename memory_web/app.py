@@ -585,6 +585,11 @@ def create_app(
         require_space(space)
         return catalog.conversations(space, before, size)
 
+    @app.get("/api/spaces/{space}/recall-health")
+    def recall_health(space: str):
+        require_space(space)
+        return catalog.recall_health(space)
+
     @app.get("/api/spaces/{space}/conversations/{turn_id}/recall")
     def conversation_recall(space: str, turn_id: PositiveID):
         require_space(space)

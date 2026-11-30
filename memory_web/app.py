@@ -246,7 +246,7 @@ def create_app(
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.model_config = model_config
-    attach_model_configuration(app, model_config)
+    attach_model_configuration(app, model_config, recall_models=settings.recall_models)
     keys = AccessKeys(settings.dsn, settings.config_dsn, settings.access_key_master) if settings.access_key_master else None
     attach_proxy(
         app,

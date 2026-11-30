@@ -241,7 +241,7 @@ In short: what it stores is not a line of chat, but a structured experience.
 
 ### Ways to connect
 
-- **API mode (recommended, the main way)**: in your chat app, replace the API address with the memory server's address and the API key with an access key generated in the admin web app. You choose the main chat model in the app as usual; but requests are forwarded by the memory server to the "chat" provider you set during installation, so pick a provider that has the model you want to talk to. To use models from several vendors such as Claude, GPT, Gemini and DeepSeek, one OpenRouter key covers them all.
+- **API mode (recommended)**. In your chat app, use the memory server's API address and an access key from the admin web app. Add providers and select chat models under “Settings → Model configuration” (设置 → 模型配置), then choose a model in your chat app. The memory server routes the request using the prefix in the model name. A single OpenRouter key covers models from vendors such as Claude, GPT, Gemini and DeepSeek.
 - **MCP (supplementary)**: for programs that support Streamable HTTP and custom request headers. The address is `/mcp` on the same service, and the request header is `Authorization: Bearer <access key>`, using the same key as API mode. The AI can actively search memories and save bookmarks; newly saved bookmarks are organized each night as they are.
   - With API mode only and no MCP, the AI won't save bookmarks by itself; with MCP only and no API mode, memories won't be injected into chats, and cards and diaries won't be produced automatically.
 - **Hooks (custom clients and Claude Code)** let you keep your own context and model calls while integrating memory on each turn. Configure the nightly receipt judge when using hooks. Without it, automatic archiving pauses. [Hook integration guide](docs/hooks.en.md)
@@ -370,7 +370,7 @@ The 1 GB tier has been tested: at a scale of about 2,000 cards and over 9,000 pa
 
 ## Models
 
-You choose the main chat model in your chat app; the memory server makes no recommendation. It goes through the same "chat" provider as the background jobs below, so when choosing a provider, make sure it has the model you want to talk to. These are the models the memory server itself uses in the background; the recommendations put quality first:
+Manage providers under “Settings → Model configuration” (设置 → 模型配置). Select the models you want to list there, then choose your main chat model in your chat app. The table below lists recommended models for the background jobs.
 
 | Job | When it's used | Recommended |
 |---|---|---|
@@ -386,7 +386,7 @@ You choose the main chat model in your chat app; the memory server makes no reco
 - **The embedding model was chosen by testing.** Using the author's own real chats and memory cards, we compared Gemini Embedding 2, OpenAI text-embedding-3-large and 3-small, and bge-m3: Gemini Embedding 2 was the best at finding relevant memories, and truncating it to 1536 dimensions performed about the same as the full 3072; bge-m3 is a little weaker, but it's open source and very cheap.
 - **SiliconFlow is not recommended for the writing jobs (card extraction, diary, summaries and so on).** In our test, with the same DeepSeek V4 Pro and the same prompt producing the same card, SiliconFlow took over 5 minutes, the official DeepSeek API about 1 minute, and OpenRouter about 20 seconds (a single test; OpenRouter routes to different providers, so speed varies). The difference is very noticeable when importing hundreds of entries. SiliconFlow is a good fit for small embedding and rerank models such as bge-m3.
 - **Don't change the embedding model once chosen.** Vectors computed by different models can't be compared with each other; changing it means recomputing all memories.
-- If you can, the writing jobs (summaries, diary, card extraction, topic summaries, bookmark tidying) can be switched to stronger models, which write with more nuance. In the author's own setup, summaries use the Gemini Flash series and bookmark tidying uses the Claude Sonnet series. Each job can use its own provider and model; see the notes in `.env.example`.
+- Stronger models can write with more nuance for summaries, diaries, card extraction, topic summaries and bookmark tidying. In the author's setup, summaries use the Gemini Flash series and bookmark tidying uses the Claude Sonnet series. Choose a provider and model for each job under “Settings → Model configuration → Background models” (设置 → 模型配置 → 后台工作模型). Embedding, first-stage reranking and same-day summary timing are still configured in `.env`.
 - All background jobs are billed by API usage, so the cost depends on how much you chat; check each provider's website for prices. The nightly jobs run a little after 3 a.m. in your time zone by default.
 
 ## Importing old chats and memories

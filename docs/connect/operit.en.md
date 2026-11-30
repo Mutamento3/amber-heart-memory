@@ -9,8 +9,8 @@ The admin web app has the same guide under "Settings → Access keys" (设置 �
 1. Open Settings → Model & parameter configuration (设置 → 模型与参数配置). On first launch, tapping "Configure other models" (配置其他模型) on the start screen also leads here. Keep the "Default configuration" (默认配置).
 2. API provider (API提供商): choose "OpenAI Generic" (OpenAI通用), in the "Generic compatible" (通用兼容) group.
 3. API endpoint (API端点): `https://memory.yourdomain/v1`.
-4. API key (API密钥): Amber Heart's access key. The API keys you got for models such as DeepSeek or Gemini were already entered when you installed Amber Heart; don't put them into Operit.
-5. Model name (模型名称): tap the list icon on the right to fetch the model list and choose a chat model.
+4. Enter Amber Heart's access key in the API key (API密钥) field. Manage provider API keys in Amber Heart under “Settings → Model configuration” (设置 → 模型配置).
+5. Tap the list icon to the right of the model name (模型名称) and choose a chat model. Models selected in Amber Heart's model configuration appear as `provider/model`. When no models are selected, the list contains all models from the default provider.
 6. "Model supports image recognition" (模型支持识图): turn on if your model can read images; "Model supports ToolCall" (模型支持ToolCall): keep on.
 7. Scroll down to "Summary settings" (总结设置) and turn off "Enable conversation summary" (启用对话总结). Leave context settings at their defaults; with summaries off they no longer trigger compression.
 

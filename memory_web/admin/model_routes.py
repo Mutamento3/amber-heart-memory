@@ -2,6 +2,7 @@
 
 import asyncio
 from dataclasses import asdict
+import os
 from uuid import UUID
 
 import httpx
@@ -10,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, StrictStr
 from starlette.concurrency import run_in_threadpool
 
 from memory_core.models.http_transport import ModelCallError, post_json
-from ..models.role_config import BACKUP_ROLES, ROLE_LABELS
+from ..models.role_config import BACKUP_ROLES, ROLE_LABELS, removable_model_env
 from .model_configuration import Assignment, PlatformInUse, platform_credentials
 
 
@@ -98,9 +99,19 @@ async def test_connection(base_url, api_key, model):
         return {"ok": False, "code": exc.code}
 
 
-def attach_model_configuration(app, config):
+def attach_model_configuration(app, config, *, recall_models):
     platforms_path = "/api/model-platforms"
     platform_path = platforms_path + "/{platform_id}"
+    removable = [name for name in removable_model_env(recall_models.embedding) if name in os.environ]
+
+    @app.get("/api/model-configuration/status")
+    def configuration_status():
+        snapshot = config.snapshot
+        return {
+            "embedding_model": recall_models.embedding.model,
+            "document_rerank_model": recall_models.reranker.model,
+            "removable_env": removable if snapshot.roles or snapshot.platforms else [],
+        }
 
     @app.get(platforms_path)
     def platforms():

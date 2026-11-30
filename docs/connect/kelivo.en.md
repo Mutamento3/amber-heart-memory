@@ -8,9 +8,9 @@ The admin web app has the same guide under "Settings → Access keys" (设置 �
 
 1. Open Settings → Providers (设置 → 供应商), tap "Add provider" at the top right, and choose the OpenAI type.
 2. Name: Amber Heart / 琥珀之心 (or any name you like).
-3. API Key: Amber Heart's access key. The API keys you got for models such as DeepSeek or Gemini were already entered when you installed Amber Heart; don't put them into Kelivo.
+3. Enter Amber Heart's access key in the API Key field. Manage provider API keys in Amber Heart under “Settings → Model configuration” (设置 → 模型配置).
 4. API address: `https://memory.yourdomain/v1`. Keep the API path at the default `/chat/completions` and leave Response API off.
-5. Save, fetch the model list, and add the chat models you want to use.
+5. Save, fetch the model list, and add the chat models you want to use. Models selected in Amber Heart's model configuration appear as `provider/model`. When no models are selected, the list contains all models from the default provider.
 
 ## 2. Create an assistant
 

@@ -18,6 +18,7 @@ ROLE_LABELS = {
 }
 BACKUP_ROLES = {"summary", "diary", "image_description"}
 EMPTY_ROLE = ModelRole()
+MAX_CHAT_MODEL_ID_LENGTH = 256
 
 
 def legacy_role_models(settings, name):
@@ -43,11 +44,15 @@ def role_reader(settings, name, model_config):
     return lambda: models
 
 
+def embedding_borrows_upstream(embedding):
+    return bool(embedding.model and not embedding.base_url)
+
+
 def removable_model_env(embedding):
-    """Use the unresolved environment embedding role to identify obsolete variables."""
+    """Use the unresolved embedding role after the initial database import."""
     suffixes = ("MODEL", "BASE_URL", "API_KEY")
     names = [f"MEMORY_{name.upper()}_{suffix}" for name in ROLE_LABELS for suffix in suffixes]
     names.extend(f"MEMORY_{name.upper()}_BACKUP_MODEL" for name in ROLE_LABELS if name in BACKUP_ROLES)
-    if not embedding.model or (embedding.base_url and embedding.api_key):
+    if not embedding_borrows_upstream(embedding):
         names.extend(("MEMORY_UPSTREAM_BASE_URL", "MEMORY_UPSTREAM_API_KEY"))
     return names

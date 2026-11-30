@@ -127,6 +127,10 @@ def attach_model_configuration(app, config):
     def change_key(platform_id: UUID, body: KeyBody):
         return config.change_key(platform_id, body.api_key).public()
 
+    @app.put(platform_path + "/default")
+    def set_default(platform_id: UUID, body: Body):
+        return config.set_default(platform_id).public()
+
     @app.post(platform_path + "/test")
     async def test_platform(platform_id: UUID, body: TestModelBody):
         platform = config.platform(platform_id)

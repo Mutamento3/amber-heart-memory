@@ -7,6 +7,29 @@ from memory_web.config import WebSettings
 
 
 class HostedConfigTests(unittest.TestCase):
+    def test_runtime_reads_legacy_upstream_only_for_embedding_fallback(self):
+        environ = dict(
+            MEMORY_DSN="test", MEMORY_CONFIG_DSN="owner",
+            MEMORY_WEB_ORIGIN="https://memory.example.test",
+            MEMORY_WEB_PASSWORD_FILE="/tmp/synthetic.hash",
+            MEMORY_ACCESS_KEY_MASTER_KEY="synthetic-master",
+            MEMORY_EMBEDDING_MODEL="synthetic-embedding",
+            MEMORY_UPSTREAM_BASE_URL="https://legacy.example.test/v1",
+            MEMORY_UPSTREAM_API_KEY="synthetic-legacy-key",
+        )
+        with patch.dict("os.environ", environ, clear=True):
+            settings = WebSettings.from_env(load_model_roles=False)
+            embedding = settings.recall_models.embedding.resolve(settings.upstream_base_url, settings.upstream_api_key)
+        self.assertEqual(embedding.base_url, environ["MEMORY_UPSTREAM_BASE_URL"])
+        self.assertEqual(embedding.api_key, environ["MEMORY_UPSTREAM_API_KEY"])
+
+        dedicated = dict(environ, MEMORY_EMBEDDING_BASE_URL="https://embeddings.example.test/v1",
+            MEMORY_EMBEDDING_API_KEY="synthetic-embedding-key")
+        with patch.dict("os.environ", dedicated, clear=True):
+            settings = WebSettings.from_env(load_model_roles=False)
+        self.assertIsNone(settings.upstream_base_url)
+        self.assertIsNone(settings.upstream_api_key)
+
     def test_document_rerank_format_is_validated_on_startup(self):
         environ = dict(
             MEMORY_DSN="test",

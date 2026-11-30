@@ -138,11 +138,14 @@ class ProxyTests(DatabaseTestCase):
     def test_models_nonstream_default_configuration_and_no_history_duplication(self):
         with patch.dict('os.environ', {'MEMORY_DSN': self.app, 'MEMORY_CONFIG_DSN': self.owner,
             'MEMORY_WEB_ORIGIN': ORIGIN, 'MEMORY_WEB_PASSWORD_FILE': str(self.password),
-            'MEMORY_ACCESS_KEY_MASTER_KEY': self.master, 'MEMORY_UPSTREAM_BASE_URL': self.fake.url,
-            'MEMORY_UPSTREAM_API_KEY': UPSTREAM_KEY}, clear=True):
+            'MEMORY_ACCESS_KEY_MASTER_KEY': self.master, 'MEMORY_UPDATE_CHECK': 'false',
+            'MEMORY_UPSTREAM_BASE_URL': 'stale-invalid-value'}, clear=True):
             default = create_app()
             with TestClient(default, base_url=ORIGIN) as client:
                 self.assertEqual(client.get('/v1/models', headers=self.auth).json()['data'][0]['id'], 'synthetic-model')
+                response = client.post('/v1/chat/completions', headers=self.auth,
+                    json=self.body(memory={'operation': 'non_chat'}))
+                self.assertEqual(response.status_code, 200, response.text)
         body = self.body()
         body['messages'] = [{'role': 'system', 'content': '前端设置的系统词'},
                             {'role': 'user', 'content': '旧历史'}, {'role': 'assistant', 'content': '旧回复'}, *body['messages']]
@@ -162,6 +165,103 @@ class ProxyTests(DatabaseTestCase):
         request = self.rows('conversation_requests')[0]
         self.assertEqual(request['usage']['total_tokens'], 13)
         self.assertEqual(request['state'], 'complete')
+
+    def test_models_route_by_exact_first_prefix_for_chat_and_client_tasks(self):
+        other = FakeUpstream()
+        self.addCleanup(other.close)
+        self.application.state.model_config.add_platform('Second', other.url, 'synthetic-second-key')
+        response = self.chat(self.body('Second/vendor/chat-model'))
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(other.requests[-1]['body']['model'], 'vendor/chat-model')
+        self.assertEqual(other.requests[-1]['authorization'], 'Bearer synthetic-second-key')
+        self.assertEqual(self.rows('conversation_requests')[0]['model'], 'Second/vendor/chat-model')
+
+        for model, expected_server, expected_model in (
+            ('plain-model', self.fake, 'plain-model'),
+            ('Unknown/nested/model', self.fake, 'Unknown/nested/model'),
+            ('second/model', self.fake, 'second/model'),
+            ('deepseek/deepseek-v4-flash', self.fake, 'deepseek/deepseek-v4-flash'),
+            ('Second/auxiliary', other, 'auxiliary'),
+        ):
+            with self.subTest(model=model):
+                body = self.body(model, messages=[{'role': 'user', 'content': 'I will give you some dialogue content'}])
+                response = self.chat(body)
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(expected_server.requests[-1]['body'], {**body, 'model': expected_model})
+        self.assertEqual(len(self.rows('conversation_requests')), 1)
+
+    def test_selected_models_default_switch_and_missing_default(self):
+        other = FakeUpstream()
+        self.addCleanup(other.close)
+        config = self.application.state.model_config
+        main = config.snapshot.default_platform
+        spare = config.add_platform('Second', other.url, 'synthetic-second-key')
+        origin = {'Origin': ORIGIN}
+        default_path = f'/api/model-platforms/{spare.id}/default'
+        self.assertEqual(self.http.put(default_path, headers=origin, json={}).status_code, 401)
+        login = self.http.post('/api/login', headers=origin, json={'password': PASSWORD})
+        headers = {**origin, 'X-CSRF-Token': login.json()['csrf']}
+        self.assertEqual(self.http.put(default_path, headers=origin, json={}).status_code, 403)
+
+        expected = {'object': 'list', 'data': [{'id': 'synthetic-model', 'object': 'model'}]}
+        self.assertEqual(self.http.get('/v1/models', headers=self.auth).json(), expected)
+        self.assertEqual(self.fake.requests[-1]['path'], '/v1/models')
+        self.assertEqual(other.requests, [])
+        changed = self.http.put(default_path, headers=headers, json={})
+        self.assertEqual(changed.status_code, 200, changed.text)
+        self.assertTrue(changed.json()['is_default'])
+        self.assertNotIn(spare.api_key, changed.text)
+        self.assertFalse(config.snapshot.platforms[main.id].is_default)
+        self.assertEqual(self.http.get('/v1/models', headers=self.auth).json(), expected)
+        self.assertEqual(other.requests[-1]['authorization'], 'Bearer synthetic-second-key')
+        self.assertEqual(self.chat(self.body()).status_code, 200)
+        self.assertEqual(other.requests[-1]['body']['model'], 'synthetic-model')
+
+        config.save_model_list(main.id, ['vendor/main-model'])
+        config.save_model_list(spare.id, ['second-model'])
+        counts = (len(self.fake.requests), len(other.requests))
+        selected = self.http.get('/v1/models', headers=self.auth).json()
+        self.assertEqual(selected['object'], 'list')
+        self.assertEqual({row['id'] for row in selected['data']}, {f'{main.name}/vendor/main-model', 'Second/second-model'})
+        self.assertEqual((len(self.fake.requests), len(other.requests)), counts)
+
+        response = self.http.request('DELETE', f'/api/model-platforms/{spare.id}', headers=headers, json={})
+        self.assertEqual(response.status_code, 200, response.text)
+        selected = self.http.get('/v1/models', headers=self.auth).json()
+        self.assertEqual([row['id'] for row in selected['data']], [f'{main.name}/vendor/main-model'])
+        config.save_model_list(main.id, [])
+        for response in (self.http.get('/v1/models', headers=self.auth), self.chat(self.body())):
+            self.assertEqual(response.status_code, 503, response.text)
+            self.assertEqual(response.json()['error']['code'], 'upstream_unconfigured')
+            self.assertIn('到模型配置', response.json()['error']['message'])
+        self.assertEqual((len(self.fake.requests), len(other.requests)), counts)
+        self.assertEqual(self.chat(self.body(f'{main.name}/synthetic-model')).status_code, 200)
+        self.assertEqual(self.fake.requests[-1]['body']['model'], 'synthetic-model')
+
+    def test_changed_key_and_deleted_platform_affect_next_request(self):
+        other = FakeUpstream()
+        self.addCleanup(other.close)
+        config = self.application.state.model_config
+        platform = config.add_platform('Second', other.url, 'synthetic-original-key')
+        body = self.body('Second/synthetic-error', memory={'operation': 'non_chat'})
+        self.assertNotIn(platform.api_key, self.chat(body).text)
+        self.assertEqual(other.requests[-1]['authorization'], 'Bearer synthetic-original-key')
+        updated = 'synthetic-replaced-key'
+        config.change_key(platform.id, updated)
+        response = self.chat(body)
+        self.assertEqual(response.status_code, 429, response.text)
+        self.assertIn('[REDACTED]', response.text)
+        self.assertNotIn(updated, response.text)
+        self.assertEqual(other.requests[-1]['authorization'], f'Bearer {updated}')
+        response = self.chat(self.body('Second/synthetic-stream-error', stream=True,
+            memory={'operation': 'non_chat'}))
+        self.assertIn('[REDACTED]', response.text)
+        self.assertNotIn(updated, response.text)
+        previous = len(other.requests)
+        config.delete_platform(platform.id)
+        self.assertEqual(self.chat(body).status_code, 200)
+        self.assertEqual(self.fake.requests[-1]['body']['model'], 'Second/synthetic-error')
+        self.assertEqual(len(other.requests), previous)
 
     def test_auxiliary_request_never_touches_conversation_storage(self):
         with patch('memory_web.proxy.proxy.ConversationStore', side_effect=AssertionError('must not archive')):
@@ -435,12 +535,18 @@ class ProxyTests(DatabaseTestCase):
 
     def test_tool_steps_share_turn_and_frozen_context_across_app_instances(self):
         from copy import deepcopy
-        initial = self.body('synthetic-round')
+        routed = FakeUpstream()
+        self.addCleanup(routed.close)
+        self.application.state.model_config.add_platform('ToolPlatform', routed.url, 'synthetic-tools-key')
+        model = 'ToolPlatform/synthetic-round'
+        initial = self.body(model)
         initial['messages'].insert(0, {'role': 'system', 'content': '初始系统词'})
         first = self.chat(initial)
         self.assertEqual(first.status_code, 200, first.text)
         turn_id = int(first.headers['x-memory-turn-id'])
         frozen_time = self.rows('conversation_turns')[0]['frozen_context']['frozen_at']
+        first_prefix, separator, _ = routed.requests[-1]['wire'].partition(b'],"model":')
+        self.assertTrue(separator)
         continuation = deepcopy(initial)
         continuation['messages'][0]['content'] = '后来更改的系统词'
         message = first.json()['choices'][0]['message']
@@ -451,7 +557,8 @@ class ProxyTests(DatabaseTestCase):
             second = another.post('/v1/chat/completions', headers=self.auth, json=continuation)
         self.assertEqual(second.status_code, 200, second.text)
         self.assertEqual(int(second.headers['x-memory-turn-id']), turn_id)
-        self.assertEqual(self.fake.requests[-1]['body']['messages'][0]['content'], '初始系统词')
+        self.assertEqual(routed.requests[-1]['body']['messages'][0]['content'], '初始系统词')
+        self.assertTrue(routed.requests[-1]['wire'].startswith(first_prefix + b','))
         self.assertEqual(self.rows('conversation_turns')[0]['frozen_context']['frozen_at'], frozen_time)
         message = second.json()['choices'][0]['message']
         continuation['messages'] += [message, {'role': 'tool', 'tool_call_id': message['tool_calls'][0]['id'], 'content': '第二次工具结果'}]
@@ -461,14 +568,17 @@ class ProxyTests(DatabaseTestCase):
         self.assertEqual(third.status_code, 200, third.text)
         self.assertIn('合成步骤2', third.text)
         self.assertEqual([r['step_index'] for r in self.rows('conversation_requests')], [0, 1, 2])
+        self.assertEqual([r['model'] for r in self.rows('conversation_requests')], [model] * 3)
+        self.assertEqual([r['body']['model'] for r in routed.requests], ['synthetic-round'] * 3)
+        self.assertEqual(self.fake.requests, [])
         self.assertEqual(len(self.rows('conversation_turns')), 1)
         self.assertEqual(sum(m['role']=='user' for m in self.rows('conversation_messages')), 1)
         self.assertIsNone(self.rows('conversation_turns')[0]['frozen_context'])
-        before = len(self.fake.requests)
+        before = len(routed.requests)
         duplicate = self.chat(continuation)
         self.assertEqual(duplicate.status_code, 409)
         self.assertEqual(duplicate.json()['error']['state'], 'complete')
-        self.assertEqual(len(self.fake.requests), before)
+        self.assertEqual(len(routed.requests), before)
 
     def test_kelivo_blank_assistant_and_reasoning_echo_are_forwarded(self):
         # Kelivo ad141129, chat_completions_api.dart:_buildAssistantToolCallMessage:

@@ -19,6 +19,7 @@ from starlette.concurrency import run_in_threadpool
 
 from memory_core.conversations.conversations import ConversationStore, ConversationConflict, DuplicateRequest, content_parts
 from ..admin.access_keys import InvalidAccessKey, KeyConfigurationError
+from ..models.role_config import MAX_CHAT_MODEL_ID_LENGTH
 from .claude_cache import mark_claude_cache
 from .upstream_errors import error_message, response_error
 from .hosted_context import HostedContext
@@ -73,6 +74,10 @@ def client_task_request(messages):
 
 def error_response(status, code, message, **details):
     return JSONResponse({'error': {'message': message, 'type': 'proxy_error', 'code': code, **details}}, status)
+
+
+def missing_default_platform():
+    return error_response(503, 'upstream_unconfigured', '尚未设置默认平台，请到模型配置里设一个默认平台')
 
 
 def reject_json_constant(value):
@@ -304,9 +309,12 @@ class RequestLease:
 class ProxyService:
 
     def __init__(
-        self, settings, keys, *, transport=None, models=None, summary_models=None, image_models=None
+        self, settings, keys, model_config, *, conversation_enabled, transport=None,
+        models=None, summary_models=None, image_models=None,
     ):
         self.settings, self.keys, self.transport = settings, keys, transport
+        self.model_config = model_config
+        self.conversation_enabled = conversation_enabled
         self.tasks = set()
         self.lease_tasks = set()
         self.stopping = asyncio.Event()
@@ -342,7 +350,9 @@ class ProxyService:
         await self.summaries.drain()
 
     async def start(self):
-        if self.settings.upstream_base_url:
+        # Platforms can be added or removed while the service is up. Pending
+        # leases still need to expire when the platform list is empty.
+        if self.keys is not None and self.conversation_enabled:
             await run_in_threadpool(ConversationStore.expire_leases, self.settings.dsn)
             self.reaper = asyncio.create_task(self.sweep())
 
@@ -394,13 +404,13 @@ class ProxyService:
         return httpx.AsyncClient(transport=self.transport, timeout=httpx.Timeout(120, connect=10),
                                  follow_redirects=False, trust_env=False)
 
-    def build(self, client, path, body=None):
+    def build(self, client, platform, path, body=None):
         return client.build_request('GET' if body is None else 'POST',
-            self.settings.upstream_base_url.rstrip('/') + path,
+            platform.base_url.rstrip('/') + path,
             # JSONB does not preserve object key order. Canonical wire encoding
             # keeps first-generation and frozen-replay prefixes byte identical.
             content=None if body is None else json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode(),
-            headers={'Authorization': 'Bearer ' + self.settings.upstream_api_key,
+            headers={'Authorization': 'Bearer ' + platform.api_key,
                      **({'Content-Type': 'application/json'} if body is not None else {}),
                      'Accept-Encoding': 'identity'})
 
@@ -408,24 +418,30 @@ class ProxyService:
         _, error = await self.authenticate(request)
         if error:
             return error
-        if not self.settings.upstream_base_url:
-            return error_response(503, 'upstream_unconfigured', '服务器尚未配置上游')
+        snapshot = self.model_config.snapshot
+        selected = [dict(id=f'{platform.name}/{model}', object='model', created=0, owned_by=platform.name)
+            for platform in snapshot.platforms.values() for model in platform.chat_models]
+        if selected:
+            return JSONResponse(dict(object='list', data=selected))
+        platform = snapshot.default_platform
+        if platform is None:
+            return missing_default_platform()
         try:
             async with self.client() as client:
-                response = await client.send(self.build(client, '/models'), stream=True)
+                response = await client.send(self.build(client, platform, '/models'), stream=True)
                 try:
                     if not response.is_success:
-                        message = await response_error(response, self.settings.upstream_api_key)
+                        message = await response_error(response, platform.api_key)
                         return error_response(response.status_code if response.status_code >= 400 else 502, 'upstream_error', message)
                     await response.aread()
                     value = response.json()
                     if isinstance(value, dict) and value.get('error'):
-                        return error_response(502, 'upstream_error', error_message(value, self.settings.upstream_api_key))
+                        return error_response(502, 'upstream_error', error_message(value, platform.api_key))
                     return JSONResponse(value)
                 finally:
                     await response.aclose()
         except (httpx.HTTPError, ValueError) as exc:
-            return error_response(502, 'upstream_error', error_message(str(exc), self.settings.upstream_api_key, '上游模型列表暂时不可用'))
+            return error_response(502, 'upstream_error', error_message(str(exc), platform.api_key, '上游模型列表暂时不可用'))
 
     async def body(self, request):
         raw = bytearray()
@@ -448,7 +464,7 @@ class ProxyService:
             raise ValueError('请求编号须为 1–128 个字符')
         if 'target_turn_id' in intent and (type(intent['target_turn_id']) is not int or intent['target_turn_id'] <= 0):
             raise ValueError('目标轮次编号无效')
-        if not isinstance(body.get('model'), str) or not 1 <= len(body['model']) <= 256:
+        if not isinstance(body.get('model'), str) or not 1 <= len(body['model']) <= MAX_CHAT_MODEL_ID_LENGTH:
             raise ValueError('必须提供模型名')
         if type(body.get('stream', False)) is not bool:
             raise ValueError('stream 必须是布尔值')
@@ -505,14 +521,19 @@ class ProxyService:
         space, error = await self.authenticate(request)
         if error:
             return error
-        if not self.settings.upstream_base_url:
-            return error_response(503, 'upstream_unconfigured', '服务器尚未配置上游')
         try:
             body, intent = await self.body(request)
         except ValueError as exc:
             return error_response(400, 'invalid_request', str(exc))
+        platform, model = self.model_config.snapshot.chat_route(body['model'])
+        if platform is None:
+            return missing_default_platform()
+        if not model:
+            return error_response(400, 'invalid_request', '平台前缀后必须提供模型名')
         store = record = None
         if intent.get('operation') != 'non_chat':
+            if not self.conversation_enabled:
+                return error_response(503, 'archive_unavailable', '请先升级 memory_core，再启用托管聊天')
             try:
                 store = await run_in_threadpool(ConversationStore, self.settings.dsn, space, lease_seconds=self.settings.turn_timeout_seconds)
                 record = await run_in_threadpool(store.begin, body, intent)
@@ -537,9 +558,10 @@ class ProxyService:
                 except (psycopg.Error, OSError, ValueError) as exc:
                     await self.archive_failed(store, record, exc)
                     return error_response(503, 'history_unavailable', '历史或本轮上下文未能读取、保存，请稍后重试')
+            upstream_body = {**body, 'model': model}
             if record:
-                mark_claude_cache(body, record.get("context_sections"))
-            response = await self.exchange(body, store, record, lease)
+                mark_claude_cache(upstream_body, record.get("context_sections"))
+            response = await self.exchange(platform, upstream_body, store, record, lease)
             if record:
                 response.headers['X-Memory-Turn-ID'] = str(record['turn_id'])
                 response.headers['X-Memory-Request-ID'] = str(record['request_id'])
@@ -549,7 +571,7 @@ class ProxyService:
                 with anyio.CancelScope(shield=True):
                     await lease.close()
 
-    async def exchange(self, body, store, record, lease):
+    async def exchange(self, platform, body, store, record, lease):
         archive_only_usage = False
         options = body.get("stream_options")
         if store and body.get("stream") and (options is None or isinstance(options, dict)):
@@ -558,11 +580,11 @@ class ProxyService:
             body = {**body, "stream_options": {**options, "include_usage": True}}
         client = self.client()
         try:
-            response = await client.send(self.build(client, '/chat/completions', body), stream=True)
+            response = await client.send(self.build(client, platform, '/chat/completions', body), stream=True)
         except httpx.HTTPError as exc:
             await client.aclose()
             await self.failed(store, record, 'upstream_connection_failed')
-            return error_response(502, 'upstream_error', error_message(str(exc), self.settings.upstream_api_key, '无法连接上游'))
+            return error_response(502, 'upstream_error', error_message(str(exc), platform.api_key, '无法连接上游'))
         if lease:
             lease.upstream = response
             if lease.lost:
@@ -578,9 +600,9 @@ class ProxyService:
                 return error_response(409, 'turn_timeout', '本轮已超时或占用失效，请重新发送')
         if not response.is_success:
             try:
-                message = await response_error(response, self.settings.upstream_api_key)
+                message = await response_error(response, platform.api_key)
             except httpx.HTTPError as exc:
-                message = error_message(str(exc), self.settings.upstream_api_key)
+                message = error_message(str(exc), platform.api_key)
             finally:
                 await response.aclose()
                 await client.aclose()
@@ -602,7 +624,7 @@ class ProxyService:
                 data.consume(value)
                 if not isinstance(value, dict) or data.failed or data.finish_reason is None:
                     await self.failed(store, record, 'invalid_upstream_response')
-                    return error_response(502, 'upstream_error', error_message(value, self.settings.upstream_api_key, '上游回复无效'))
+                    return error_response(502, 'upstream_error', error_message(value, platform.api_key, '上游回复无效'))
                 if store:
                     self.keep_reasoning(store, record, data)
                     try:
@@ -618,7 +640,7 @@ class ProxyService:
                 return JSONResponse(value)
             except (httpx.HTTPError, httpx.StreamError, ValueError, TypeError, AttributeError) as exc:
                 await self.failed(store, record, 'invalid_upstream_response')
-                return error_response(502, 'upstream_error', error_message(str(exc), self.settings.upstream_api_key, '上游回复无效或未完整收到'))
+                return error_response(502, 'upstream_error', error_message(str(exc), platform.api_key, '上游回复无效或未完整收到'))
             finally:
                 await response.aclose()
                 await client.aclose()
@@ -642,7 +664,7 @@ class ProxyService:
                     if archive and received > MAX_ARCHIVE:
                         raise ValueError('本轮回复超过长度上限')
                     for frame in frames.feed(chunk):
-                        frame = safe_frame(frame, self.settings.upstream_api_key)
+                        frame = safe_frame(frame, platform.api_key)
                         data = event_data(frame)
                         if isinstance(data, dict) and any(c.get('finish_reason') == 'tool_calls' for c in data.get('choices', [])):
                             tool_completion = True
@@ -679,7 +701,7 @@ class ProxyService:
             except (httpx.HTTPError, httpx.StreamError, ValueError, TypeError, AttributeError) as exc:
                 if archive:
                     archive.close(interrupted=True, code='stream_read_failed')
-                message = '本轮已超时或占用失效，请重新发送' if lease and lease.lost else error_message(str(exc), self.settings.upstream_api_key, '上游流式回复中断')
+                message = '本轮已超时或占用失效，请重新发送' if lease and lease.lost else error_message(str(exc), platform.api_key, '上游流式回复中断')
                 value = {'error': {'message': message, 'code': 'turn_timeout' if lease and lease.lost else 'stream_read_failed'},
                          'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'error'}]}
                 yield b'data: ' + json.dumps(value, ensure_ascii=False).encode() + b'\n\ndata: [DONE]\n\n'
@@ -690,8 +712,10 @@ class ProxyService:
         return ProxyStream(forward(), response, client, archive)
 
 
-def attach_proxy(app, settings, keys, *, models=None, summary_models=None, image_models=None):
-    service = ProxyService(settings, keys, models=models, summary_models=summary_models, image_models=image_models)
+def attach_proxy(app, settings, keys, model_config, *, conversation_enabled,
+                 models=None, summary_models=None, image_models=None):
+    service = ProxyService(settings, keys, model_config, conversation_enabled=conversation_enabled,
+                           models=models, summary_models=summary_models, image_models=image_models)
     app.state.proxy = service
     app.add_api_route('/v1/models', service.models, methods=['GET'])
     app.add_api_route('/v1/chat/completions', service.chat, methods=['POST'])

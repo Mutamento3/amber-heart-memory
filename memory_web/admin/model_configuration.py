@@ -10,7 +10,7 @@ from cryptography.fernet import InvalidToken
 
 from memory_core.models.model_config import ModelRole
 from memory_core.storage.db import connect
-from ..models.role_config import BACKUP_ROLES, ROLE_LABELS, legacy_role_models
+from ..models.role_config import BACKUP_ROLES, MAX_CHAT_MODEL_ID_LENGTH, ROLE_LABELS, legacy_role_models
 from .access_keys import KeyConfigurationError, key_cipher
 
 
@@ -48,6 +48,18 @@ class Assignment:
 class Snapshot:
     platforms: dict[UUID, Platform]
     roles: dict[str, Assignment]
+
+    @property
+    def default_platform(self):
+        return next((platform for platform in self.platforms.values() if platform.is_default), None)
+
+    def chat_route(self, model):
+        prefix, slash, suffix = model.partition("/")
+        if slash:
+            for platform in self.platforms.values():
+                if platform.name == prefix:
+                    return platform, suffix
+        return self.default_platform, model
 
     def models_for(self, name):
         def resolve(platform_id, model):
@@ -176,7 +188,7 @@ class ModelConfiguration:
             platforms = self.snapshot.platforms.values()
             if any(platform.name == name for platform in platforms):
                 raise ValueError("平台名称已存在")
-            is_default = not any(platform.is_default for platform in platforms)
+            is_default = self.snapshot.default_platform is None
             platform_id = self._insert_platform(connection, name, base_url, key, is_default)
             if not self.snapshot.roles:
                 for role in ROLE_LABELS:
@@ -200,6 +212,14 @@ class ModelConfiguration:
                 (self._encrypt(key), platform_id))
         return replace(platform, api_key=key)
 
+    def set_default(self, platform_id):
+        with self._write() as connection:
+            platform = self.platform(platform_id)
+            if not platform.is_default:
+                connection.execute("UPDATE memory_web.model_platforms SET is_default=false WHERE is_default")
+                connection.execute("UPDATE memory_web.model_platforms SET is_default=true WHERE id=%s", (platform_id,))
+        return replace(platform, is_default=True)
+
     def save_model_list(self, platform_id, models, *, source_key=None):
         models = tuple(dict.fromkeys(models))
         with self._write() as connection:
@@ -207,6 +227,8 @@ class ModelConfiguration:
             if source_key is not None and source_key != platform.api_key:
                 raise ValueError("平台 key 已更新，请重新刷新模型列表")
             column = "chat_models" if source_key is None else "available_models"
+            if source_key is None and any(len(platform.name) + 1 + len(model) > MAX_CHAT_MODEL_ID_LENGTH for model in models):
+                raise ValueError(f"带平台前缀的聊天模型名不能超过 {MAX_CHAT_MODEL_ID_LENGTH} 个字符")
             connection.execute(f"UPDATE memory_web.model_platforms SET {column}=%s WHERE id=%s",
                 (list(models), platform_id))
         return replace(platform, **{column: models})

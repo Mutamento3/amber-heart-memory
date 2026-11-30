@@ -83,6 +83,11 @@ class DeployRuntimeTests(unittest.TestCase):
         self.assertEqual([host for host, _, _ in calls], [
             "embeddings.example.test", "chat.example.test",
         ])
+        del calls[:]
+        migrated = {name: value for name, value in env.items() if not name.startswith("MEMORY_UPSTREAM_")}
+        with redirect_stdout(io.StringIO()):
+            verify_models(migrated, 3, transport=httpx.MockTransport(respond))
+        self.assertEqual([host for host, _, _ in calls], ["embeddings.example.test"])
 
     def test_verify_models_explains_the_failed_role_without_provider_details(self):
         env = {

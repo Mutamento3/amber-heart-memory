@@ -41,8 +41,10 @@ class FakeUpstream:
                 self.json({'object': 'list', 'data': [{'id': 'synthetic-model', 'object': 'model'}]})
 
             def do_POST(self):
-                body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-                owner.requests.append({'path': self.path, 'authorization': self.headers.get('Authorization'), 'body': body})
+                wire = self.rfile.read(int(self.headers['Content-Length']))
+                body = json.loads(wire)
+                owner.requests.append({'path': self.path, 'authorization': self.headers.get('Authorization'),
+                    'body': body, 'wire': wire})
                 model = body['model']
                 if model == 'synthetic-error':
                     self.json({'error': {'message': '合成额度不足：' + self.headers['Authorization']}}, 429)

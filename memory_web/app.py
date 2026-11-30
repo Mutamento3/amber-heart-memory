@@ -205,8 +205,6 @@ def create_app(
         version = installed["version"]
         if version < TOPIC_PRESET_VERSION:
             raise ValueError("请先升级 memory_core 到版本 9，以支持固定主题模板")
-        if settings.upstream_base_url and version < DIARY_VERSION:
-            raise ValueError("启用托管代理前请先升级 memory_core 到版本 13")
         if settings.access_key_master and not connection.execute("SELECT to_regclass('memory_web.space_access_keys') AS table_name").fetchone()['table_name']:
             raise ValueError('启用访问钥匙前请先运行 memory_web.install 升级网页结构')
         if settings.access_key_master:
@@ -217,6 +215,8 @@ def create_app(
         if not connection.execute("SELECT to_regclass('memory_web.model_platforms') AS table_name").fetchone()["table_name"]:
             raise ValueError("请先运行 memory_web.install 升级模型配置结构")
     model_config = ModelConfiguration(settings, legacy_settings)
+    if model_config.snapshot.platforms and version < DIARY_VERSION:
+        raise ValueError(f"启用托管代理前请先升级 memory_core 到版本 {DIARY_VERSION}")
     for role, minimum_version, label in (
         ("image_description", IMAGE_DESCRIPTION_VERSION, "图片描述"),
         ("recent_notes_tidy", RECENT_NOTES_VERSION, "书签整理"),
@@ -252,6 +252,8 @@ def create_app(
         app,
         settings,
         keys,
+        model_config,
+        conversation_enabled=version >= DIARY_VERSION,
         models=recall_models or embedder or providers,
         summary_models=summary_models or SummaryModel(settings, model_config=model_config),
         image_models=image_models or ImageModel(settings, model_config=model_config),

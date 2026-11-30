@@ -255,13 +255,13 @@ class ImageProxyTests(DatabaseTestCase):
             if payload['model']=='synthetic-vision':return 200,completion('默认 HTTP 岗位生成的合成描述。')
             return 200,completion('主模型合成回复。')
         server.hook=respond
-        settings=replace(self.settings,upstream_base_url=server.url)
-        app = create_app(settings)
+        app = create_app(self.settings)
         config = app.state.model_config
         platform = config.add_platform('Vision', server.url, 'synthetic-main-key')
         config.set_role('image_description', Assignment(platform.id, 'synthetic-vision'))
         with TestClient(app,base_url=ORIGIN) as http:
-            response=http.post('/v1/chat/completions',headers=self.auth,json=body(1));self.assertEqual(response.status_code,200,response.text)
+            request = dict(body(1), model='Vision/synthetic-main')
+            response=http.post('/v1/chat/completions',headers=self.auth,json=request);self.assertEqual(response.status_code,200,response.text)
             http.portal.call(http.app.state.proxy.drain)
         self.assertEqual([p['model'] for p in seen].count('synthetic-vision'),1)
         self.assertTrue(all(r['authorization']=='Bearer synthetic-main-key' for r in server.requests))

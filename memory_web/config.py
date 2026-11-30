@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from memory_core.conversations.conversation_rounds import DEFAULT_TURN_TIMEOUT_SECONDS
 from memory_core.models.model_config import DEFAULT_EXTRACTION_TIMEOUT_SECONDS, ModelRole, RecallModelsConfig
+from .models.role_config import embedding_borrows_upstream
 
 @dataclass(frozen=True)
 class WebSettings:
@@ -224,6 +225,8 @@ class WebSettings:
             import_concurrency = int(os.environ.get('MEMORY_IMPORT_CONCURRENCY', str(cls.import_concurrency)))
         except ValueError:
             raise ValueError('MEMORY_IMPORT_CONCURRENCY 必须是正整数') from None
+        recall_models = RecallModelsConfig.from_env(load_chat_roles=load_model_roles)
+        read_upstream = load_model_roles or embedding_borrows_upstream(recall_models.embedding)
         return cls(
             required("MEMORY_DSN"),
             required("MEMORY_CONFIG_DSN"),
@@ -232,8 +235,8 @@ class WebSettings:
             os.environ.get("MEMORY_WEB_LOCAL_HTTP") == "1",
             Path(fixed) if fixed else None,
             os.environ.get("MEMORY_ACCESS_KEY_MASTER_KEY") or None,
-            os.environ.get("MEMORY_UPSTREAM_BASE_URL") or None,
-            os.environ.get("MEMORY_UPSTREAM_API_KEY") or None,
+            (os.environ.get("MEMORY_UPSTREAM_BASE_URL") or None) if read_upstream else None,
+            (os.environ.get("MEMORY_UPSTREAM_API_KEY") or None) if read_upstream else None,
             turn_timeout,
             recall_timeout,
             previous_messages,
@@ -245,7 +248,7 @@ class WebSettings:
             legacy("DIARY_BACKUP_MODEL"),
             legacy("DIARY_BASE_URL"),
             legacy("DIARY_API_KEY"),
-            RecallModelsConfig.from_env(load_chat_roles=load_model_roles),
+            recall_models,
             legacy("EXTRACTION_MODEL"),
             legacy("EXTRACTION_BASE_URL"),
             legacy("EXTRACTION_API_KEY"),

@@ -26,7 +26,8 @@ def verify_models(env, dimensions, *, transport=None):
         try:
             model_name = env.get(f"MEMORY_{name}_MODEL") or None
             if name == "KEYWORD":
-                if not model_name:
+                # On upgrade the old keyword setting may outlive its migrated upstream.
+                if not (model_name and main_url and main_key):
                     continue
                 model = ModelRole(model_name, main_url, main_key)
                 config = RecallModelsConfig(cleaner=model, timeout_seconds=20)

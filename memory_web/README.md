@@ -109,7 +109,7 @@ Origin: https://memory.example.org
 
 ### 模型平台与后台岗位接口
 
-首次启动从现有环境导入模型配置。`MEMORY_UPSTREAM_BASE_URL` 和 `MEMORY_UPSTREAM_API_KEY` 成为默认平台，岗位专用地址和 key 组合相同的合并为同一平台。备用模型起初沿用对应岗位的平台，以后可以单独选择。后台调用从内存读取配置，保存成功后下一次调用生效。服务使用已有的 `MEMORY_ACCESS_KEY_MASTER_KEY` 加密 API key。
+首次启动从现有环境导入模型配置。`MEMORY_UPSTREAM_BASE_URL` 和 `MEMORY_UPSTREAM_API_KEY` 成为默认平台，岗位专用地址和 key 组合相同的合并为同一平台。备用模型起初沿用对应岗位的平台，以后可以单独选择。聊天和后台调用从内存读取配置，保存成功后下一次调用生效。服务使用已有的 `MEMORY_ACCESS_KEY_MASTER_KEY` 加密 API key。
 
 这些接口沿用上文的管理登录、来源和 CSRF 校验。`{id}` 是平台的内部 ID，岗位使用这个 ID，平台名称创建后固定且不能含 `/`。平台响应展示 `key_last4`，长度不超过四位时该字段为 `null`。删除未被岗位引用的默认平台后，默认平台留空。没有默认平台时，新增平台会成为默认。
 
@@ -119,6 +119,7 @@ Origin: https://memory.example.org
 | 新增平台 | `POST /api/model-platforms` | `name`、`base_url`、`api_key` |
 | 删除平台 | `DELETE /api/model-platforms/{id}` | `{}`。被主岗位或备用岗位引用时返回 409 及 `roles` |
 | 更新 API key | `PUT /api/model-platforms/{id}/key` | `api_key` |
+| 设为默认平台 | `PUT /api/model-platforms/{id}/default` | `{}` |
 | 测试任意平台 | `POST /api/model-platforms/test` | `base_url`、`api_key`、可选 `model` |
 | 测试已存平台 | `POST /api/model-platforms/{id}/test` | 可选 `model` |
 | 刷新平台模型 | `POST /api/model-platforms/{id}/models/refresh` | `{}` |
@@ -126,7 +127,7 @@ Origin: https://memory.example.org
 | 读取岗位 | `GET /api/model-roles` | — |
 | 保存岗位 | `PUT /api/model-roles/{name}` | `platform_id`、`model`。摘要、日记和图片描述另接受 `backup_platform_id`、`backup_model`。空对象清除岗位配置 |
 
-连接测试先请求 OpenAI 兼容的 `/models`。如果拉取失败且提供了型号，再发送一条简短的聊天请求，返回测试结果。当前聊天转发仍使用环境中的主上游。嵌入省略专用地址和 key 时也继续使用环境中的主上游。
+连接测试先请求 OpenAI 兼容的 `/models`。如果拉取失败且提供了型号，再发送一条简短的聊天请求，返回测试结果。
 
 ### 第一级精排配置
 
@@ -233,14 +234,17 @@ Kelivo 可按上述方式配置；本批已用官方 Python SDK 客户端完成�
 | 配置 | 用途 |
 | --- | --- |
 | `MEMORY_ACCESS_KEY_MASTER_KEY` | Fernet 主密钥，保存在服务器环境及私有备份中，不能与数据库密文同库。仅配置它也能使用钥匙管理。丢失后旧钥匙无法查看或认证，应重新生成空间钥匙；更换主密钥不能直接沿用旧密文。 |
-| `MEMORY_UPSTREAM_BASE_URL` | 上游 API 基址，包含 `/v1` 或供应商相应路径。与上游 key 同时配置；不接受地址内的用户名、密码、查询参数或片段。不跟随重定向。 |
-| `MEMORY_UPSTREAM_API_KEY` | 仅服务端使用的上游 key；不接受前端覆盖，不转发前端请求头，不出现在错误响应和日志里。 |
+| `MEMORY_UPSTREAM_BASE_URL` / `MEMORY_UPSTREAM_API_KEY` | 首次导入默认平台所用的地址和 key。地址包含 `/v1` 或供应商相应路径。导入后，只有配置了嵌入且省略嵌入专用地址和 key 时需要保留这两项。 |
 
 生成主密钥可使用 `.env.example` 中的命令。未配置时不影响原有管理网页，钥匙分区说明缺少配置，代理明确返回未配置错误。原有固定假模型只用于后台收录验收；配置真实聊天上游与接入后台模型岗位是不同的事。
 
 登录管理员在设置页生成、重新查看、复制或作废当前空间钥匙。`mk_<非秘密编号>.<随机秘密>` 中的编号定位唯一数据库记录；服务器只解密这一条，恒定时间比较完整钥匙后得到已绑定空间，不接受客户端自选空间。数据库只保存完整钥匙的密文及非秘密元数据。重新生成的作废与新建在同一事务中提交，不缓存认证结果；之后的新请求立即拒绝旧钥匙。已经开始的请求不会因此重新执行。普通应用角色只能读钥匙表，生成/作废使用服务端配置所有者；作废或被新钥匙替换时同时清空旧密文，迁移也会清空历史作废记录的密文。主密钥与有效密文不匹配时返回清楚的 503 服务端配置错误，不回显密文或主密钥。钥匙不能登录管理网页，管理员 Cookie 也不能代替代理 Bearer 鉴权。
 
 管理接口为 `GET/POST/DELETE /api/spaces/{space}/access-key`，写入沿用管理员登录、来源、JSON 和 CSRF 校验。代理请求使用 `Authorization: Bearer <空间钥匙>`，不要求浏览器 Cookie、Origin 或 CSRF。HTTPS 仍由部署入口负责；反向代理须关闭 SSE 缓冲，服务也发送 `X-Accel-Buffering: no`。
+
+聊天模型名可写成 `平台名/模型名`。代理只拆第一个 `/`。前缀与已登记平台名称完全匹配时，去掉前缀后发给该平台。没有前缀或前缀未匹配时，完整模型名发给默认平台，例如 `deepseek/deepseek-v4-flash`。平台前缀区分大小写。带前缀的完整名称最多 256 个字符。存档保留前端提交的模型名。每次发送都按当前配置确定上游，包括工具续轮。
+
+`/v1/models` 合并所有平台已勾选的聊天模型，ID 为 `平台名/模型名`。所有平台的勾选均为空时，实时返回默认平台的模型列表，保留上游字段及原版 ID。需要走默认平台而默认平台留空时，代理返回 503，提示去模型配置设置默认平台。
 
 自制前端可附加本服务专用的 `memory` 对象，转上游前会剥掉：
 
@@ -254,7 +258,7 @@ Kelivo 可按上述方式配置；本批已用官方 Python SDK 客户端完成�
 
 替换先保存 candidate，不改旧版。只有整轮最后一次生成成功且正文/用量/状态在同一事务中提交后，才把旧版设为 replaced、新版设为 current。工具调用阶段不切换；失败、中断、超时或存档失败都保留旧版。普通新轮次失败时仍保留用户消息；断流保存已收到正文为 incomplete。
 
-`non_chat` 是纯转发：不创建任何对话记录、不注入、不占空间锁，仍须有效空间钥匙。前端辅助请求应关闭、直连供应商或明确标记，不能靠正文猜用途。
+`non_chat` 使用相同的平台路由，只转发请求。它需要有效空间钥匙，且无需创建对话记录、注入记忆或获取空间锁。前端可以显式标记辅助请求，代理也识别 Kelivo 和 Operit 的已知辅助任务格式。
 
 ### 同空间占用、续轮与超时
 

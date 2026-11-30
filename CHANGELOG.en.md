@@ -4,6 +4,19 @@ English | [中文](CHANGELOG.md)
 
 What changed in each version. To upgrade, see [Upgrading](README.en.md#upgrading) in the README: run `git pull` in the install directory, then `./install.sh`; configuration and data are kept.
 
+## v0.7.0 · 2026-11-29
+
+- Models are now configured in the admin page, with no `.env` editing and no restart. “Settings → Model configuration” has three tabs:
+  - **Providers**: add several providers (official ones or third-party relays, as long as they speak the OpenAI format), test the connection, change the key and pick a default provider. Keys are stored encrypted and only their last four characters are shown. A trailing `/chat/completions` in the address is removed automatically.
+  - **Chat models**: fetch each provider's model list and tick the ones you want, or type a model name. This is the list your chat app sees when it fetches models, named “provider/model”, and each chat is forwarded to that provider. Model names without a provider prefix still go to the default provider, so chat apps you already connected keep working unchanged.
+  - **Background models**: summaries, diary, memory cards (card extraction and topic summaries), bookmark tidying, usage check, image description, keyword extraction and second-stage rerank each get a dropdown for provider and model, effective immediately. Backup models for summaries, diary and image description can sit on another provider.
+- On upgrade, the providers and per-job models in `.env` move into the admin page, which is the source of truth from then on; after upgrading, `./install.sh` lists the `.env` variables that no longer take effect and can be deleted. Embedding, first-stage rerank and same-day summary timing are still configured in `.env`.
+- When a recall step keeps failing for a reason you can fix (no model configured, wrong key, out of balance, wrong model name or address), the overview shows a reminder and the job is marked with a red dot in model configuration; an occasional timeout does not trigger it.
+- In chat records, turns where recall didn't find everything now say which step failed and why, followed by a link to model configuration.
+- The Settings home is grouped into “Connection / You two / Memory”; “User guide” is renamed “Memory handbook” (记忆说明书). The overview's getting-started card has a “change models” entry.
+- Dialogs are more compact.
+- The README notes that image description needs a model that can read images itself.
+
 ## v0.6.1 · 2026-11-28
 
 - Redesigned Settings: anniversary, participants, access key, MCP connection, persona, import, auto-approval, memory bookmarks and user guide each get one row and open on their own page. The old "How memory works" is replaced by a fuller user guide, organized by topic: what each kind of memory is, where it comes from and when your companion sees it.

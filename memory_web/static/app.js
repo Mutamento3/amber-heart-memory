@@ -1,7 +1,8 @@
 import {coreMemoryPage, memosPage} from "./memos.js?v=40";
 import {importsPage} from "./imports.js?v=77";
 import {readPersonaFile} from "./persona-file.js?v=1";
-import {MANUAL} from "./manual.js?v=1";
+import {MANUAL} from "./manual.js?v=2";
+import {modelSettingsPage} from "./model-settings.js?v=13";
 
 const basePath = new URL(import.meta.url).pathname.replace(
   /\/static\/app\.js$/,
@@ -119,17 +120,25 @@ const encodedSpace = () => encodeURIComponent(state.space);
 const url = (suffix) => `/api/spaces/${encodedSpace()}${suffix}`;
 const NAV_PAGES = ["overview", "review", "memories", "conversations", "settings"];
 const OVERVIEW_PAGES = ["diaries", "summaries", "core-memory", "bookmarks"];
-const SETTINGS_PAGES = {
-  "set-together": ["相识日", "ANNIVERSARY"],
-  "set-people": ["参与者", "PARTICIPANTS"],
-  "set-key": ["访问钥匙", "ACCESS KEY"],
-  "set-mcp": ["MCP 连接", "MCP CONNECTION"],
-  "set-persona": ["人设", "PERSONA"],
-  "set-import": ["导入", "BRING YOUR MEMORIES"],
-  "set-review": ["自动入库", "AUTO APPROVAL"],
-  "set-bookmarks": ["记忆书签", "BOOKMARKS"],
-  "set-manual": ["使用说明", "USER GUIDE"],
-};
+const SETTINGS_GROUPS = [
+  ["连接", {
+    "set-models": ["模型配置", "MODEL SETTINGS"],
+    "set-key": ["访问钥匙", "ACCESS KEY"],
+    "set-mcp": ["MCP 连接", "MCP CONNECTION"],
+  }],
+  ["TA 与你", {
+    "set-persona": ["人设", "PERSONA"],
+    "set-people": ["参与者", "PARTICIPANTS"],
+    "set-together": ["相识日", "ANNIVERSARY"],
+  }],
+  ["记忆", {
+    "set-import": ["导入", "BRING YOUR MEMORIES"],
+    "set-review": ["自动入库", "AUTO APPROVAL"],
+    "set-bookmarks": ["记忆书签", "BOOKMARKS"],
+    "set-manual": ["记忆说明书", "MEMORY GUIDE"],
+  }],
+];
+const SETTINGS_PAGES = Object.assign({}, ...SETTINGS_GROUPS.map(([, pages]) => pages));
 const PAGES = [...NAV_PAGES, ...OVERVIEW_PAGES, "imports"];
 // Pages reached from the overview get a back arrow and keep the overview tab lit.
 const FROM_OVERVIEW = OVERVIEW_PAGES;
@@ -731,6 +740,7 @@ function renderPage(main, page, epoch, view, read, fresh, keepView = () => {}) {
     case "bookmarks": return memosPage(main, deps);
     case "core-memory": return coreMemoryPage(main, deps);
     case "settings": return settingsPage(main, false, epoch, read);
+    case "set-models": return modelSettingsPage(main, {...deps, allowLeave, popupDialog, recallReason});
     case "set-manual": return manualPage(main);
     default: return settingPage(main, page, epoch, read);
   }
@@ -879,7 +889,7 @@ async function onboardingCard(main, epoch) {
     return;
   }
   const go = (page, text) => `<a href="${pageURL(page)}" data-go="${page}">${text}</a>`;
-  $(".overview-entries", main).insertAdjacentHTML("afterend", `<section class="onboarding card" aria-labelledby="onboarding-title"><div class="onboarding-head"><h2 id="onboarding-title">开始使用</h2><button type="button" class="quiet" id="dismiss-onboarding">我知道了</button></div><ol class="onboarding-steps"><li class="done">填写你和 TA 的名字</li><li class="${hasKey ? "done" : ""}">生成访问钥匙${hasKey ? "" : " · " + go("set-key", "去设置")}</li><li class="${connected ? "done" : ""}">在聊天应用里连上记忆库${connected ? "" : `<span class="meta">照接入指南设置好，发一条消息就算完成。</span><a href="#" class="open-connect">看接入指南</a>`}</li></ol><p class="onboarding-optional meta">可选：${go("set-persona", "写人设")} · ${go("set-import", "导入以前的记忆")} · ${go("set-manual", "了解记忆怎么用")}</p></section>`);
+  $(".overview-entries", main).insertAdjacentHTML("afterend", `<section class="onboarding card" aria-labelledby="onboarding-title"><div class="onboarding-head"><h2 id="onboarding-title">开始使用</h2><button type="button" class="quiet" id="dismiss-onboarding">我知道了</button></div><ol class="onboarding-steps"><li class="done">填写你和 TA 的名字</li><li class="${hasKey ? "done" : ""}">生成访问钥匙${hasKey ? "" : " · " + go("set-key", "去设置")}</li><li class="${connected ? "done" : ""}">在聊天应用里连上记忆库${connected ? "" : `<span class="meta">照接入指南设置好，发一条消息就算完成。</span><a href="#" class="open-connect">看接入指南</a>`}</li></ol><p class="onboarding-optional meta">可选：${go("set-models", "换模型")} · ${go("set-persona", "写人设")} · ${go("set-import", "导入以前的记忆")} · ${go("set-manual", "记忆说明书")}</p></section>`);
   const card = $(".onboarding", main);
   wireGo(card);
   const connect = $(".open-connect", card);
@@ -918,14 +928,15 @@ const APP_ICON = {
   toolbox: '<svg class="app-icon" viewBox="0 0 24 24" aria-label="工具箱图标" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 12v4M8 12v4M2 14h20"/><path d="M16 6a2 2 0 0 1 1.4.6l4 4A2 2 0 0 1 22 12v7a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 .6-1.4l4-4A2 2 0 0 1 8 6z"/><path d="M16 6V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>',
 };
 function connectSteps(app, v) {
-  const keyNote = "填琥珀之心的访问钥匙。你在 DeepSeek、Gemini 这些模型申请的 API Key，安装琥珀之心时已经填过了，不要再填到聊天应用里。";
+  const keyNote = "填琥珀之心的访问钥匙。模型平台的 API Key 填在琥珀之心的“设置 → 模型配置”里。";
+  const modelsNote = "在琥珀之心的“模型配置”里勾选的模型显示为「平台名/模型名」。都没勾选时，会看到默认平台的全部模型。";
   if (app === "kelivo") return [
     ["一、添加供应商", [
       "打开 设置 → 供应商，点右上角添加供应商，类型选 OpenAI",
       "名称：琥珀之心（也可以自己起）",
       `API Key：${v.key}<br>${keyNote}`,
       `API 地址：${v.proxy}<br>API 路径保持默认的 /chat/completions，Response API 保持关闭。`,
-      "保存后获取模型列表，把要用的聊天模型添加进来",
+      `保存后获取模型列表，把要用的聊天模型添加进来。${modelsNote}`,
     ]],
     ["二、新建助手", [
       "新建一个助手，进入助手页",
@@ -953,7 +964,7 @@ function connectSteps(app, v) {
       "API提供商：选“OpenAI通用”（在“通用兼容”分组里）",
       `API端点：${v.proxy}`,
       `API密钥：${v.key}<br>${keyNote}`,
-      "模型名称：点右边的列表图标获取模型列表，选要用的聊天模型",
+      `模型名称：点右边的列表图标获取模型列表，选要用的聊天模型。${modelsNote}`,
       "模型支持识图：你选的模型能看图就打开；模型支持ToolCall：保持打开",
       "往下翻到“总结设置”，关掉“启用对话总结”。上下文设置保持默认，对话总结关了它就不会再压缩上下文。",
     ], "其他设置保持默认就行。"],
@@ -981,7 +992,7 @@ function connectNotes(app) {
   const own = app === "kelivo" ? "Kelivo 自带的记忆、对话摘要" : "Operit 自带的记忆、对话总结";
   const prompts = app === "kelivo" ? "系统提示词、角色卡和世界书" : "系统提示词和角色卡";
   return `<h3>注意</h3><ul>
-<li>${name} 里只填琥珀之心的访问钥匙。模型的 API Key 只在安装琥珀之心时填，不要直接填进 ${name}，否则聊天会绕过琥珀之心，既记不下来，也召回不了记忆。</li>
+<li>${name} 里填琥珀之心的访问钥匙。模型平台的 API Key 在琥珀之心的“设置 → 模型配置”里管理。</li>
 <li>${own}都要关掉，记忆交给琥珀之心。</li>
 <li>琥珀之心填了人设，会替换 ${name} 里的${prompts}。</li>
 <li>在 ${name} 里开新对话，琥珀之心记下的聊天不会清空，TA 仍记得最近聊过的内容。想让 TA 忘掉某几轮，到“记录”页点右上角的“删除”，勾选后删掉。</li></ul>
@@ -1974,10 +1985,9 @@ async function settingsPage(main, initialize, epoch, read) {
   const spaceSection = state.spaces.length > 1
     ? `<label class="space-settings"><span>记忆空间</span><select id="space">${state.spaces.map((space) => `<option value="${esc(space.id)}" ${space.id === state.space ? "selected" : ""}>${esc(space.name)}</option>`).join("")}</select></label>`
     : "";
-  const rows = Object.entries(SETTINGS_PAGES).map(([page, [label]]) =>
-    `<a class="setting-row" href="${pageURL(page)}" data-go="${page}"><span>${label}</span><span aria-hidden="true">›</span></a>`,
-  ).join("");
-  main.innerHTML = `${spaceSection}<nav class="settings-list" aria-label="设置项目">${rows}</nav>${logoutHTML()}${config.version ? `<p class="meta app-version">当前版本 v${esc(config.version)}</p>` : ""}`;
+  const groups = SETTINGS_GROUPS.map(([title, pages]) => `<section class="settings-group"><h2>${title}</h2>${Object.entries(pages).map(([page, [label]]) =>
+    `<a class="setting-row" href="${pageURL(page)}" data-go="${page}"><span>${label}</span><span class="setting-chevron" aria-hidden="true">›</span></a>`).join("")}</section>`).join("");
+  main.innerHTML = `${spaceSection}<nav class="settings-groups" aria-label="设置项目">${groups}</nav>${logoutHTML()}${config.version ? `<p class="meta app-version">当前版本 v${esc(config.version)}</p>` : ""}`;
   wireGo(main);
   wireSpaceSelector();
   wireLogout();
@@ -2118,7 +2128,7 @@ function manualPage(main) {
     const end = chapter.indexOf("\n");
     return {heading: chapter.slice(0, end), body: chapter.slice(end + 1)};
   });
-  main.innerHTML = `<div class="manual-layout"><div class="manual-nav-frame"><nav class="manual-nav" aria-label="使用说明板块">${chapters.map(({heading}) => `<button type="button" aria-controls="manual-content">${esc(heading)}</button>`).join("")}</nav></div><article class="manual-content" id="manual-content" aria-labelledby="manual-heading"></article></div>`;
+  main.innerHTML = `<div class="manual-layout"><div class="manual-nav-frame"><nav class="manual-nav" aria-label="记忆说明书目录">${chapters.map(({heading}) => `<button type="button" aria-controls="manual-content">${esc(heading)}</button>`).join("")}</nav></div><article class="manual-content" id="manual-content" aria-labelledby="manual-heading"></article></div>`;
   const frame = $(".manual-nav-frame", main);
   const nav = $(".manual-nav", frame);
   const buttons = $$("button", nav);
@@ -2144,7 +2154,9 @@ function manualPage(main) {
     });
     const {heading, body} = chapters[index];
     const next = chapters[index + 1];
-    content.innerHTML = `<h2 id="manual-heading" tabindex="-1">${esc(heading)}</h2>${notesHTML(body)}${next ? `<button type="button" class="manual-next" aria-controls="manual-content">下一篇：${esc(next.heading)} →</button>` : ""}`;
+    const article = notesHTML(body).replace("设置 → 模型配置", `<a href="${pageURL("set-models")}" data-go="set-models">设置 → 模型配置</a>`);
+    content.innerHTML = `<h2 id="manual-heading" tabindex="-1">${esc(heading)}</h2>${article}${next ? `<button type="button" class="manual-next" aria-controls="manual-content">下一篇：${esc(next.heading)} →</button>` : ""}`;
+    wireGo(content);
     if (next) $(".manual-next", content).onclick = () => {
       go(index + 1);
       $("#manual-heading", content).focus({preventScroll: true});

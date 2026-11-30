@@ -148,7 +148,8 @@ def attach_model_configuration(app, config, *, recall_models):
         try:
             models = await fetch_models(platform.base_url, platform.api_key)
         except ModelCallError as exc:
-            return JSONResponse({"detail": "上游未能返回模型列表，可手填模型", "code": exc.code}, 502)
+            # Not 502: a Cloudflare-style proxy replaces 5xx bodies with its own page.
+            return JSONResponse({"detail": "拉不到模型列表。请核对接口地址，或直接手填模型名。", "code": exc.code}, 422)
         saved = await run_in_threadpool(config.save_model_list, platform.id, models, source_key=platform.api_key)
         return saved.public()
 

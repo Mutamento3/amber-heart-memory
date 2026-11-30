@@ -205,7 +205,7 @@ class ModelConfigurationTests(DatabaseTestCase):
         self.assertEqual(response.json(), {"ok": False, "code": "platform_test_http_429"})
         self.assertNotIn(MAIN_KEY, response.text)
         response = client.post(path + "/models/refresh", headers=headers, json={})
-        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.status_code, 422)
         self.assertNotIn(MAIN_KEY, response.text)
         self.assertEqual(client.get(PLATFORMS).json()[0]["available_models"], ["synthetic-model"])
         response = client.post(PLATFORMS, headers=headers,

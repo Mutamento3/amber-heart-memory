@@ -77,7 +77,9 @@ class PlatformInUse(ValueError):
 
 
 def platform_credentials(base_url, api_key):
-    base_url, api_key = base_url.strip(), api_key.strip()
+    base_url, api_key = base_url.strip().rstrip("/"), api_key.strip()
+    # People often paste the full endpoint; the platform address stops at /v1.
+    base_url = base_url.removesuffix("/chat/completions").rstrip("/")
     if not api_key or not api_key.isascii() or not api_key.isprintable():
         raise ValueError("请填写有效的 API key")
     ModelRole(base_url=base_url, api_key=api_key)

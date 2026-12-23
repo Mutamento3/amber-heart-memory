@@ -85,9 +85,9 @@ class ProxyTests(DatabaseTestCase):
 
     def test_keys_lookup_decrypt_once_constant_compare_rotation_and_scopes(self):
         second = self.keys.rotate('two')['key']
-        with patch.object(self.keys.cipher, 'decrypt', wraps=self.keys.cipher.decrypt) as decrypt, patch('memory_web.admin.access_keys.hmac.compare_digest', wraps=hmac.compare_digest) as compare:
+        with patch.object(self.keys, 'cipher', wraps=self.keys.cipher) as cipher, patch('memory_web.admin.access_keys.hmac.compare_digest', wraps=hmac.compare_digest) as compare:
             self.assertEqual(self.keys.authenticate(self.token), 'one')
-            self.assertEqual(decrypt.call_count, 1)
+            self.assertEqual(cipher.decrypt.call_count, 1)
             self.assertEqual(compare.call_count, 1)
         with self.assertRaises(InvalidAccessKey):
             self.keys.authenticate(self.token[:-1] + ('A' if self.token[-1] != 'A' else 'B'))

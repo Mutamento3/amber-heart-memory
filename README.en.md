@@ -17,6 +17,14 @@ The goal is not simply to store chat logs, but to let an AI build a continuous s
 
 > Note: the admin web UI, the installer prompts and the default prompts are currently in Chinese. In this English README, UI labels are given in English with the original Chinese in parentheses, so you can find them on screen.
 
+## Highlights
+
+- **Understands what you leave unsaid**: an optional recall sentinel reads the last two turns, fills in what you left out, and only then searches for memories.
+- **Three-way recall**: keyword, vector and graph search work together, and two-stage reranking keeps only the few most relevant cards.
+- **See what the AI remembered**: the admin web app shows which memories were recalled in every turn.
+- **Memories have a lifecycle**: the cards a reply actually used are recorded. Scattered cards become topic summaries each month; cards unused for a long time are archived and can be restored at any time.
+- **Bring your old chats**: import from ChatGPT, Claude, Gemini, DeepSeek, Kelivo and Operit, or from memories you wrote up yourself.
+
 ## Visual memory management
 
 Memory is not a black box hidden in a database. Amber Heart comes with an admin web app that works on both desktop and mobile: every card and every diary entry can be seen, and edited.
@@ -44,11 +52,11 @@ The screenshots show synthetic demo data.
 | Overview (概览) | See how many days you have been together, what needs your attention and how memories spread across topics; open the diary, same-day summaries, core memory or memory bookmarks |
 | Review (待审核) | New cards extracted each night and each month's topic summaries land here first: look through them one by one, edit them, then approve or reject; rejected ones can still be found and reviewed again |
 | Memories (记忆) | Search and filter all memory cards, restore archived cards with one tap; for a topic summary, see which cards it absorbed, or undo the whole summary |
-| Records (记录) | See chat messages, tool calls, and recalled memories. Instant summary progress and retry appear below assistant replies. Select turns to remove them from the AI’s recent chat context. |
+| Records (记录) | See chat messages, tool calls, and recalled memories. Instant summary progress and retry appear below assistant replies. Jump to any date. If something was missed, select those turns to write a memory card for them; you can also select turns to remove them from the AI’s recent chat context. |
 | Diary, same-day summaries (日记、及时摘要) | From the overview, read and edit diary entries, and view same-day summaries and the conversations they cover |
 | Core memory, memory bookmarks (核心记忆、记忆书签) | From the overview, edit core memory, withdraw newly saved bookmarks, or edit and tidy existing ones |
 | Import (导入) | Upload old chat logs or memory files, preview before starting, and follow the progress at any time (opened from the Settings page) |
-| Settings (设置) | Names and nicknames for you and the AI, persona, the day you met, auto-approval, access keys, MCP connection |
+| Settings (设置) | Names and nicknames for you and the AI, persona, the day you met, model configuration, optional features (auto-approval, recall sentinel and more), access keys, MCP connection; you can also export all memories (Markdown or JSON) |
 
 ## The three layers
 
@@ -114,7 +122,7 @@ Each night, a background model scans the day's chats and extracts only what is t
 - In-depth discussions
 - Things you explicitly asked to be remembered
 
-Extracted cards go to the "Review" (待审核) page of the admin web app first. You only need to judge "is this card written correctly", and you can edit or reject it; cards you don't get to are approved automatically after 48 hours.
+Extracted cards go to the "Review" (待审核) page of the admin web app first. You only need to judge "is this card written correctly", and you can edit or reject it; cards you don't get to are approved automatically after 2 days by default.
 
 ```text
 chat log → nightly extraction → review → approve (or auto-approve when due) → stored
@@ -126,6 +134,7 @@ Long-term recall does not rely on vectors alone. The full pipeline is roughly:
 
 ```text
 your message
+→ recall sentinel fills in what was left unsaid (optional)
 → keyword extraction
 → three-way recall: keyword / vector / graph
 → merge candidates
@@ -142,6 +151,16 @@ Each of the three recall paths handles a different problem:
 | Graph recall | Expands to related memories along people, events, topics and their relations |
 
 Keywords keep it precise, vectors let it generalize, and the graph lets it make associations. After the candidates are merged, a rerank model does a first rough cut, and then a language model picks carefully against this one sentence.
+
+### Recall sentinel (optional)
+
+People leave a lot unsaid when they chat. Say the AI asks, "Are you taking that box of tea to your mom's this weekend?" and you reply, "Nah, she doesn't drink it." Searched on its own, that sentence mentions neither "mom" nor "tea", so it may well find nothing.
+
+With the recall sentinel (召回哨兵) on, the system first reads the last two turns, completes the sentence to something like "Not taking the tea to mom's this weekend, because mom doesn't drink tea", and then searches. Messages that are already clear are left alone; if the sentinel times out or fails, your original words are used.
+
+You can also fill in a nickname list (叫法对照) that maps nicknames and short names to the people or things they refer to. The sentence actually used for each search is shown on the Records (记录) page.
+
+The sentinel is off by default and adds one model call per turn. Choose a sentinel model under "Settings → Model configuration → Background models" (设置 → 模型配置 → 后台工作模型), then turn it on under "Settings → Optional features" (设置 → 可选功能).
 
 ### A recall example
 
@@ -204,7 +223,7 @@ it distills one long-term understanding:
 
 This layer turns memory from "what happened" into "what state you have been in over the long term".
 
-Summaries are made on the 3rd of each month and only cover months that have already ended; months with too few cards are folded into the next month. Summary cards go to review first, just like new cards. Scattered cards written into a summary become an index: they can still be found during recall, but the summary appears in their place, and the original text can still be looked up when details are needed.
+Summaries are made on the 3rd of each month and only cover months that have already ended; months with too few cards are folded into the next month. Summary cards go to review first, just like new cards. Scattered cards written into a summary become an index: they can still be found during recall. If only one of them matches, that original card is used; if several match, the summary is used instead, together with the two most relevant original cards.
 
 ## Data structure
 
@@ -233,7 +252,7 @@ In short: what it stores is not a line of chat, but a structured experience.
 
 - **Works once connected**: point your chat app's API address at the memory server, and from then on every chat recalls and records automatically; the AI doesn't have to remember to look things up.
 - **One window, all the way**: no need to open a new window to save money or for fear of "memory loss". Each turn, the memory server assembles the day's original messages, the day's summaries and the diaries of the last few days before handing them to the model, so the context length stays roughly capped and long chats don't get more and more expensive. You can still open a new window whenever you like, and the AI won't lose its memory because of it.
-- **Bring your old memories along**: if you have already been talking for a long time elsewhere, chat logs from ChatGPT, Claude or Gemini, or memories you organized yourself, can all be [imported](#importing-old-chats-and-memories), so they know you from day one.
+- **Bring your old memories along**: if you have already been talking for a long time elsewhere, chat logs from ChatGPT, Claude, Gemini, DeepSeek, Kelivo or Operit, or memories you organized yourself, can all be [imported](#importing-old-chats-and-memories), so they know you from day one.
 - **Manage it from your phone too**: the admin web app works just as well on a phone, so you can review cards and read the diary lying down. We recommend adding it to your phone's home screen, so tapping the icon opens it full screen like an app.
 - **They remember on their own, too**: once MCP is connected, the AI companion can use tools to look through memories by itself, and save the moments it wants to keep as bookmarks.
 
@@ -377,6 +396,7 @@ Manage providers under “Settings → Model configuration” (设置 → 模型
 | Embedding | Every recall, every new card | Gemini Embedding 2 (1536 dimensions); alternative bge-m3 (1024 dimensions) |
 | First-stage rerank | Every recall | Voyage rerank-3; alternative Qwen3-Reranker-8B. If not configured, this step is skipped |
 | Keyword extraction, second-stage rerank | Every recall | DeepSeek V4 Flash |
+| Recall sentinel | Every recall, when turned on | Gemini 3.8 Flash; alternative DeepSeek V4 Pro (thinking off). Not needed if the sentinel is off |
 | Summaries | Any time while chatting | DeepSeek V4 Pro, Flash as backup |
 | Diary, card extraction, usage check | Once a night | V4 Pro for diary and card extraction, Flash for the usage check |
 | Topic summaries | Once a month | DeepSeek V4 Pro |

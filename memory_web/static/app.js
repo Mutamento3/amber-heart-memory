@@ -1,7 +1,7 @@
 import {coreMemoryPage, memosPage} from "./memos.js?v=41";
 import {importsPage} from "./imports.js?v=81";
 import {readPersonaFile} from "./persona-file.js?v=1";
-import {MANUAL} from "./manual.js?v=10";
+import {MANUAL} from "./manual.js?v=11";
 import {MODEL_ROLES_PATH, modelSettingsPage} from "./model-settings.js?v=17";
 
 const basePath = new URL(import.meta.url).pathname.replace(
